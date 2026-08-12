@@ -1,7 +1,11 @@
 [project]
 name = "crm"
 version = "0.1.0"
-description = "Add your description here"
+description = "Minimal freelance CRM & pipeline CLI"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "duckdb>=1.5.5",
+    "rich>=15.0.0",
+    "typer>=0.27.1",
+]

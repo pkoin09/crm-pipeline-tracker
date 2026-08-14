@@ -1,11 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "crm"
-version = "0.1.0"
+version = "0.2.0"
 description = "Minimal freelance CRM & pipeline CLI"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.5.5",
+    "fpdf2>=2.8.8",
     "rich>=15.0.0",
     "typer>=0.27.1",
 ]
+
+[project.scripts]
+crm = "crm.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

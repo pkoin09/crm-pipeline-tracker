@@ -21,19 +21,23 @@ def add(
     """Log a new job application and create its local folder."""
     log.debug("add: client=%r title=%r", client, title)
     job_id, folder = add_job(client, title, url, pay)
-    console.print(f"[bold green]✓ Logged Job #{job_id}:[/bold green] {title} for {client}")
+    console.print(
+        f"[bold green]✓ Logged Job #{job_id}:[/bold green] {title} for {client}"
+    )
     console.print(f"[dim]Folder: {folder}[/dim]")
 
 
 def ls(
     status: str = typer.Argument(
-        DEFAULT_JOB_STATUS, help="Status to filter by (APPLIED, ACTIVE, PAID, etc)."
+        None,
+        help="Filter by status (e.g. APPLIED). Omit to list all jobs.",
     ),
 ) -> None:
-    """List jobs filtered by status."""
+    """List jobs, optionally filtered by status."""
     log.debug("ls: status=%r", status)
     jobs = list_jobs(status)
-    table = Table(title=f"Jobs with status: {status.upper()}")
+    title_str = "All Jobs" if status is None else f"Jobs with status: {status.upper()}"
+    table = Table(title=title_str)
     table.add_column("ID", style="cyan")
     table.add_column("Client", style="bold")
     table.add_column("Title")
@@ -58,4 +62,6 @@ def status(
     if not update_job_status(job_id, new_status):
         console.print(f"[red]Job #{job_id} not found.[/red]")
         raise typer.Exit(1)
-    console.print(f"[bold yellow]Updated Job #{job_id} to {new_status.upper()}[/bold yellow]")
+    console.print(
+        f"[bold yellow]Updated Job #{job_id} to {new_status.upper()}[/bold yellow]"
+    )

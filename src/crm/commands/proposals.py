@@ -24,5 +24,5 @@ def proposal(job_id: int) -> None:
     out = build_proposal_pdf(
         job.id, job.client, job.title, job.pay, job.url, job.folder_path
     )
-    update_job_status(job.id, JobStatus.PROPOSED.value)
+    update_job_status(job.id, JobStatus.PROPOSED.value, doc_path=out)
     console.print(f"[bold green]✓ Created[/bold green] {out}")

@@ -24,5 +24,5 @@ def contract(job_id: int) -> None:
     out = build_contract_pdf(
         job.id, job.client, job.title, job.pay, job.url, job.folder_path
     )
-    update_job_status(job.id, JobStatus.ACCEPTED.value)
+    update_job_status(job.id, JobStatus.ACCEPTED.value, doc_path=out)
     console.print(f"[bold green]✓ Created[/bold green] {out}")

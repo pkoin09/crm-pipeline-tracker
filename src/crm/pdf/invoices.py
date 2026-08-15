@@ -9,19 +9,24 @@ log = logging.getLogger(__name__)
 
 
 def build_invoice_pdf(
-    inv_id: int,
+    job_id: int,
+    seq: int,
     client: str,
     title: str,
     amount: str,
     due_date: str,
     folder_path: str,
 ) -> str:
-    """Write invoice.pdf for an invoice; return the output path."""
-    out = Path(folder_path) / "invoice.pdf"
+    """Write invoice.pdf for an invoice; return the output path.
+
+    Invoice numbers are per-job: the PDF is titled ``Invoice #<job_id>-<seq>``
+    to match how they're referenced at the CLI (``crm pay <job> <seq>``).
+    """
+    out = Path(folder_path) / f"invoice_{seq}.pdf"
     out.parent.mkdir(parents=True, exist_ok=True)
     write_pdf(
         str(out),
-        f"Invoice #{inv_id}",
+        f"Invoice #{job_id}-{seq}",
         [
             f"BILL TO: {client}",
             f"RE: {title}",
@@ -32,5 +37,5 @@ def build_invoice_pdf(
             "Please remit payment by the due date above.",
         ],
     )
-    log.info("Created invoice PDF #%s at %s", inv_id, out)
+    log.info("Created invoice PDF (job #%s seq #%s) at %s", job_id, seq, out)
     return str(out)

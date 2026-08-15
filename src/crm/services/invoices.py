@@ -11,14 +11,19 @@ from crm.utils import clean_amount
 log = logging.getLogger(__name__)
 
 _INVOICE_COLUMNS = (
-    "i.id, i.job_id, j.client, i.amount, i.status, i.due_date, i.paid_date"
+    "i.job_id, i.seq, j.client, i.amount, i.status, i.due_date, i.paid_date"
 )
 
 
 def create_invoice(job_id: int, amount: str) -> dict | None:
-    """Create an invoice row and return its details for PDF generation.
+    """Create an invoice row for ``job_id`` and return details for PDF generation.
 
-    Returns None if the job doesn't exist.
+    Invoice numbers are *per-job*: the sequence ``seq`` is computed as
+    ``COALESCE(MAX(seq), 0) + 1`` within the job, so a job's first invoice is
+    seq 1, its second is seq 2, etc. Two different jobs each get their own seq 1
+    — see ``current-context.md`` D1.
+
+    Returns ``None`` if the job doesn't exist.
     """
     conn = get_db()
     row = conn.execute(
@@ -29,18 +34,21 @@ def create_invoice(job_id: int, amount: str) -> dict | None:
         return None
     client, title, folder_path = row
 
-    inv_id = conn.execute("SELECT nextval('seq_invoice_id')").fetchone()[0]
+    seq = conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices WHERE job_id = ?", [job_id]
+    ).fetchone()[0]
     due = datetime.now().date() + timedelta(days=INVOICE_DUE_DAYS)
     amount = clean_amount(amount)
 
     conn.execute(
-        "INSERT INTO invoices (id, job_id, amount, status, due_date) "
+        "INSERT INTO invoices (job_id, seq, amount, status, due_date) "
         "VALUES (?, ?, ?, ?, ?)",
-        (inv_id, job_id, amount, InvoiceStatus.SENT.value, due),
+        (job_id, seq, amount, InvoiceStatus.SENT.value, due),
     )
-    log.info("Created invoice #%s for job #%s (%s)", inv_id, job_id, amount)
+    log.info("Created invoice (job #%s seq #%s) for %s", job_id, seq, amount)
     return {
-        "inv_id": inv_id,
+        "job_id": job_id,
+        "seq": seq,
         "client": client,
         "title": title,
         "amount": amount,
@@ -66,27 +74,28 @@ def list_invoices(status: str | None = None) -> list[Invoice]:
     return [Invoice(*r) for r in rows]
 
 
-def mark_paid(invoice_id: int) -> int | None:
-    """Mark an invoice as paid; return its owning job's id, or None if not found.
+def mark_paid(job_id: int, seq: int) -> bool:
+    """Mark a single invoice (job_id, seq) as paid.
 
+    Returns ``True`` if the invoice was found and updated, ``False`` otherwise.
     Does not advance the job's own status — the calling command decides whether
     to do so (e.g. promote a job to PAID once all its invoices have cleared).
     """
     conn = get_db()
-    row = conn.execute(
-        "SELECT job_id FROM invoices WHERE id = ?", [invoice_id]
-    ).fetchone()
-    if not row:
-        log.warning("Pay failed: invoice #%s not found", invoice_id)
-        return None
-    job_id = row[0]
+    # DuckDB's Python cursor.rowcount is always -1, so we check existence
+    # explicitly rather than relying on the UPDATE's affected-row count.
+    if not conn.execute(
+        "SELECT 1 FROM invoices WHERE job_id = ? AND seq = ?", [job_id, seq]
+    ).fetchone():
+        log.warning("Pay failed: invoice (job #%s, seq #%s) not found", job_id, seq)
+        return False
     conn.execute(
         "UPDATE invoices SET status = ?, paid_date = CURRENT_DATE "
-        "WHERE id = ?",
-        [InvoiceStatus.PAID.value, invoice_id],
+        "WHERE job_id = ? AND seq = ?",
+        [InvoiceStatus.PAID.value, job_id, seq],
     )
-    log.info("Invoice #%s marked PAID", invoice_id)
-    return job_id
+    log.info("Invoice (job #%s, seq #%s) marked PAID", job_id, seq)
+    return True
 
 
 def job_is_fully_paid(job_id: int) -> bool:

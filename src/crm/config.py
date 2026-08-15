@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from pathlib import Path
 
 # src/crm/config.py -> parents[2] is the project root (where pyproject.toml lives)
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
 
-DATA_DIR: Path = PROJECT_ROOT / "data"
-JOBS_DIR: Path = PROJECT_ROOT / "jobs"
-LOG_DIR: Path = PROJECT_ROOT / "logs"
+# Optional env override: point CRM_STATE_DIR at a scratch directory to keep
+# commands/tests off the real state (data/, jobs/, logs/). Fetch via the
+# :func:`state_dir` helper rather than using the module globals if you need
+# the resolved value after an override has been applied at runtime.
+def _state_root() -> Path:
+    env = os.environ.get("CRM_STATE_DIR")
+    return Path(env) if env else PROJECT_ROOT
+
+
+STATE_DIR: Path = _state_root()
+DATA_DIR: Path = STATE_DIR / "data"
+JOBS_DIR: Path = STATE_DIR / "jobs"
+LOG_DIR: Path = STATE_DIR / "logs"
 LOG_PATH: Path = LOG_DIR / "crm.log"
 DB_PATH: Path = DATA_DIR / "crm.db"
 
@@ -21,6 +32,13 @@ FOLLOWUP_DAYS: int = 7
 INVOICE_DUE_DAYS: int = 14
 
 LOGGER_NAME: str = "crm"
+
+# Bump when the schema shape changes in a way old data can't satisfy (e.g. the
+# invoices table moving from a global single-column id to a per-job (job_id, seq)
+# composite key). On a version mismatch, get_db() backs up the existing file and
+# re-creates the schema fresh rather than silently keeping a stale layout. See
+# db.py. Add 1 per breaking change; never reorder existing values.
+SCHEMA_VERSION: int = 2
 
 
 def ensure_dirs() -> None:

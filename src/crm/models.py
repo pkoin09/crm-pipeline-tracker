@@ -18,16 +18,22 @@ class Job:
     status: str
     applied_date: date
     follow_up_date: date | None
+    proposed_date: date | None
+    contract_date: date | None
+    invoice_date: date | None
+    paid_date: date | None
     folder_path: str | None
 
 
 @dataclass
 class Invoice:
-    id: int
     job_id: int
+    seq: int
     client: str
     amount: Decimal
     status: str
+    due_date: date | None
+    paid_date: date | None
 
 
 @dataclass
@@ -35,10 +41,10 @@ class Meeting:
     id: int
     job_id: int
     meeting_date: date | None
+    meeting_time: str | None  # stored as TIME in DuckDB; keep as string for simplicity
     title: str
     notes: str | None
-    due_date: date
-    paid_date: date | None
+    description: str | None = None
 
 
 class JobStatus(str, Enum):

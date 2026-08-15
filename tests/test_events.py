@@ -1,14 +1,15 @@
 """Append-only lifecycle event log + projection.
 
 Covers current-context.md D2 (job_events as the source of truth) and D3 (jobs
-status + milestone dates denormalised for fast listing).
+status + milestone dates denormalised for fast listing). PAID is now *derived*
+via the payments ledger (schema v3), not stamped by a manual status update.
 """
 
 import duckdb
 
 from crm.models import JobStatus
 from crm.services.events import list_events, log_event
-from crm.services.invoices import create_invoice
+from crm.services.invoices import create_invoice, record_payment
 from crm.services.jobs import add_job, get_job, update_job_status
 
 
@@ -52,16 +53,22 @@ def test_each_milestone_stamps_its_own_date_column():
     assert job.paid_date is not None
 
 
-def test_paid_via_invoice_command_flow_is_fully_paid():
-    """End-to-end: invoice then all-installments-paid promotes the job to PAID."""
+def test_paid_via_invoice_then_payment_is_fully_paid():
+    """End-to-end: invoice then payments via the ledger promote the job to PAID.
+
+    PAID is no longer stamped by hand — it's derived when the ledger covers the
+    schedule. The flow emits INVOICED (on creation) and one PAID event per payment.
+    """
     j = _make_job()
     update_job_status(j, JobStatus.PROPOSED.value)
     update_job_status(j, JobStatus.ACCEPTED.value)
-    create_invoice(j, "$1,200")  # seq 1
+    create_invoice(j, "$1,200")  # doc seq 1 -> job advanced to INVOICED by the caller;
+    # simulate the command's INVOICED event with a doc path (the command does this).
     update_job_status(j, JobStatus.INVOICED.value, doc_path="jobs/001/invoice_1.pdf")
-    update_job_status(j, JobStatus.PAID.value)
+    record_payment(j, 1)  # pays the (single) schedule line in full -> PAID derived
     assert get_job(j).status == JobStatus.PAID.value
     kinds = [e[1] for e in list_events(j)]
+    # APPLIED, PROPOSED, ACCEPTED, INVOICED, then PAID (derived from the ledger).
     assert kinds == ["APPLIED", "PROPOSED", "ACCEPTED", "INVOICED", "PAID"]
 
 

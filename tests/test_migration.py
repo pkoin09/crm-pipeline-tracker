@@ -46,11 +46,22 @@ def test_old_schema_is_backed_up_and_recreated(monkeypatch, tmp_path):
     assert db_path.with_suffix(db_path.suffix + ".bak").exists()
     # The old data is gone (recreated fresh — old job didn't survive).
     assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
-    # The invoices table now has the composite (job_id, seq) shape, not the old id.
+    # The invoices table is the v3 document shape — (job_id, seq) doc key, no
+    # amount/status/due_date/paid_date (those moved to invoice_schedule +
+    # invoice_payments). Old `id` gone; `seq` retained but now means "doc seq".
     cols = {row[1] for row in conn.execute("PRAGMA table_info('invoices')").fetchall()}
     assert "seq" in cols
     assert "id" not in cols
-    # job_events exists in the recreated schema.
+    assert {"job_id", "seq", "doc_date", "memo", "folder_path"} <= cols
+    assert "amount" not in cols   # moved to invoice_schedule
+    assert "status" not in cols   # now derived, not stored
+    # The two new child tables exist.
+    for tbl in ("invoice_schedule", "invoice_payments"):
+        assert conn.execute(
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?",
+            [tbl],
+        ).fetchone()[0] == 1
+    # job_events still exists in the recreated schema.
     assert conn.execute(
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'job_events'"
     ).fetchone()[0] == 1

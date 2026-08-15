@@ -38,7 +38,7 @@ LOGGER_NAME: str = "crm"
 # composite key). On a version mismatch, get_db() backs up the existing file and
 # re-creates the schema fresh rather than silently keeping a stale layout. See
 # db.py. Add 1 per breaking change; never reorder existing values.
-SCHEMA_VERSION: int = 2
+SCHEMA_VERSION: int = 3
 
 
 def ensure_dirs() -> None:

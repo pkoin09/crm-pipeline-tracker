@@ -27,13 +27,48 @@ class Job:
 
 @dataclass
 class Invoice:
+    """An invoice *document* (one billing artefact per (job_id, seq)).
+
+    The amount owed/paid is no longer columns on this row — see
+    :class:`InvoiceScheduleLine` (what's due) and :class:`InvoicePayment`
+    (what's been received). ``status`` here is a *derived* view label computed
+    by the service from the schedule + ledger, not a stored column; it's kept
+    on the dataclass so list rendering can show it.
+    """
+
     job_id: int
     seq: int
     client: str
+    doc_date: date | None
+    memo: str | None
+    folder_path: str | None
+    status: str | None = None  # derived: SENT / PAID / PARTIAL / OVERDUE
+    total: Decimal | None = None  # derived: SUM(schedule.amount)
+    balance: Decimal | None = None  # derived: total - SUM(payments.amount)
+
+
+@dataclass
+class InvoiceScheduleLine:
+    """One "payments due" row of an invoice's schedule."""
+
+    job_id: int
+    seq: int
+    line: int
+    due_date: date
     amount: Decimal
-    status: str
-    due_date: date | None
-    paid_date: date | None
+
+
+@dataclass
+class InvoicePayment:
+    """One "payments made" ledger row (or a negative-amount refund/adjustment)."""
+
+    id: int
+    job_id: int
+    seq: int
+    line: int | None
+    amount: Decimal
+    paid_date: date
+    notes: str | None
 
 
 @dataclass
@@ -66,10 +101,18 @@ class JobStatus(str, Enum):
 
 
 class InvoiceStatus(str, Enum):
-    """Canonical invoice statuses.
+    """Derived *views* over the schedule + payments ledger — not stored columns.
 
-    Installments are modelled as multiple invoices per job (each SENT -> PAID)
-    rather than a PARTIAL state, so a job can be "fully paid but not done".
+    With the v3 reshape, an invoice's status is computed, never set:
+    - SENT     — schedule emitted, ledger empty (or no full-line coverage yet)
+    - PAID     — ledger sums to the schedule total (fully satisfied)
+    - PARTIAL  — at least one schedule line partially or fully paid, but the
+                 whole invoice isn't yet satisfied (was a vestigial member in v2;
+                 now genuinely meaningful as a ledger-derived view)
+    - OVERDUE  — a schedule line past its due_date whose ledger is short
+
+    Refunds are negative ledger rows; overpayments leave a positive balance —
+    neither needs its own status (see current-context.md invoice-ledger memo).
     """
 
     SENT = "SENT"

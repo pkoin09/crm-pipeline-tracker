@@ -34,14 +34,47 @@ CREATE TABLE IF NOT EXISTS jobs (
     paid_date DATE,
     folder_path VARCHAR
 );
+-- An invoice is a single living *document* for a job (one billing artefact).
+-- ``seq`` is the job's Nth document, not an installment. What the client owes
+-- lives in ``invoice_schedule`` (the commitment); what they've paid lives in
+-- ``invoice_payments`` (the receipts ledger). Replaces the flat v2 row where
+-- each installment was its own invoice row — see current-context.md D1/D2 v3
+-- and the installments memo. Full payment is a degenerate 1-row schedule.
 CREATE TABLE IF NOT EXISTS invoices (
     job_id INTEGER NOT NULL REFERENCES jobs(id),
     seq INTEGER NOT NULL,
-    amount DECIMAL(10,2) NOT NULL,
-    status VARCHAR DEFAULT 'SENT',
-    due_date DATE,
-    paid_date DATE,
+    doc_date DATE DEFAULT CURRENT_DATE,
+    memo TEXT,
+    folder_path VARCHAR,
     PRIMARY KEY (job_id, seq)
+);
+-- "Payments due" side: one row per scheduled due milestone within a document.
+-- ``line`` is 1..N. Amounts here sum to the memo/total stated on the document;
+-- that invariant is checked in code, not by a DB constraint.
+CREATE TABLE IF NOT EXISTS invoice_schedule (
+    job_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    line INTEGER NOT NULL,
+    due_date DATE NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    PRIMARY KEY (job_id, seq, line),
+    FOREIGN KEY (job_id, seq) REFERENCES invoices(job_id, seq)
+);
+-- "Payments made" side — the ledger. Each row is one receipt (or adjustment).
+-- ``line`` links to a schedule row when the payment is "against" a specific due
+-- milestone; NULL = a payment/adjustment against the document at large (refunds,
+-- overpayments). **Refunds are negative-amount rows.** Status views (PAID /
+-- OVERDUE / PARTIAL) are *derived* from this ledger vs the schedule, never stored
+-- as columns. id is drawn from seq_event_id (no separate sequence needed).
+CREATE TABLE IF NOT EXISTS invoice_payments (
+    id BIGINT PRIMARY KEY,
+    job_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    line INTEGER,
+    amount DECIMAL(10,2) NOT NULL,
+    paid_date DATE NOT NULL,
+    notes TEXT,
+    FOREIGN KEY (job_id, seq) REFERENCES invoices(job_id, seq)
 );
 CREATE TABLE IF NOT EXISTS meetings (
     id INTEGER PRIMARY KEY,

@@ -10,7 +10,23 @@ from decimal import Decimal
 
 import pytest
 
-from crm.utils import clamp_to_month_end, split_amount, spread_due_dates
+from crm.utils import clamp_to_month_end, clean_amount, split_amount, spread_due_dates
+
+
+# --- clean_amount (negative sign matters for refunds) -----------------------
+
+
+def test_clean_amount_preserves_negative_sign():
+    """A refund's leading minus must survive cleaning (the ledger reads negative amounts)."""
+    assert clean_amount("-$200") == "-200"
+    assert clean_amount("-1,200") == "-1200"
+
+
+def test_clean_amount_strips_currency_and_commas():
+    assert clean_amount("$1,200") == "1200"
+    assert clean_amount("1,200.50") == "1200.50"
+    assert clean_amount("") == "0"
+    assert clean_amount("0") == "0"
 
 
 # --- split_amount ------------------------------------------------------------

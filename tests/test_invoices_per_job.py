@@ -1,14 +1,17 @@
-"""Per-job invoice numbering: each job has its own (seq) sequence.
+"""Per-job invoice docs + the schedule/ledger model (schema v3).
 
-Covers current-context.md D1 — the composite key (job_id, seq) that resolves
-the invoice-level half of BUG-1 (global sequence restarting after a DB wipe).
+Covers the v3 reshape of current-context.md D1: an invoice is a single living
+document per (job_id, seq), with a schedule of due rows and a payments ledger.
+Status (SENT/PAID/PARTIAL/OVERDUE) is derived from the two, never stored — so
+there is no "got paid but forgot to flip the status" failure mode.
 """
 
 from crm.services.invoices import (
     create_invoice,
+    get_payments,
     job_is_fully_paid,
     list_invoices,
-    mark_paid,
+    record_payment,
 )
 from crm.services.jobs import add_job
 
@@ -17,8 +20,8 @@ def _make_job(client="Acme", title="Pipeline"):
     return add_job(client, title, "", "$1,200")[0]
 
 
-def test_each_job_starts_at_seq_1():
-    """Two jobs each get their own seq 1 — no cross-job collision (the BUG-1 fix)."""
+def test_each_job_starts_at_doc_seq_1():
+    """Two jobs each get their own doc seq 1 — no cross-job collision (the BUG-1 fix)."""
     j1 = _make_job("Acme")
     j2 = _make_job("Beta")
     r1 = create_invoice(j1, "$1,200")
@@ -29,44 +32,73 @@ def test_each_job_starts_at_seq_1():
     assert r2["job_id"] == j2
 
 
-def test_installments_for_one_job_increment_seq():
-    """A second invoice for the SAME job is seq 2; a different job still starts at 1."""
+def test_multiple_invoices_for_one_job_increment_doc_seq():
+    """A second invoice doc for the SAME job is doc seq 2; a different job still starts at 1."""
     j1 = _make_job("Acme")
     j2 = _make_job("Beta")
     assert create_invoice(j1, "$1,200")["seq"] == 1
-    assert create_invoice(j1, "$1,200")["seq"] == 2
-    assert create_invoice(j1, "$1,200")["seq"] == 3
+    assert create_invoice(j1, "$600")["seq"] == 2
     assert create_invoice(j2, "$800")["seq"] == 1  # job 2 independent
 
 
-def test_mark_paid_by_composite_key():
-    """Paying one installment doesn't mark the job fully paid while others are unpaid."""
+def test_installments_split_into_schedule_lines():
+    """`--installments 3` yields 3 schedule rows that sum exactly to the total."""
     j = _make_job("Acme")
-    create_invoice(j, "$1,200")  # seq 1
-    create_invoice(j, "$1,200")  # seq 2 (installment)
+    res = create_invoice(j, "$1,200", installments=3)
+    assert len(res["schedule"]) == 3
+    amounts = [float(s["amount"]) for s in res["schedule"]]
+    assert sum(amounts) == 1200.0
+    assert all(a == 400.0 for a in amounts)  # even split
 
-    assert mark_paid(j, 1) is True
-    assert job_is_fully_paid(j) is False  # seq 2 still SENT
 
-    assert mark_paid(j, 2) is True
+def test_pay_one_installment_does_not_fully_pay_job():
+    """Paying one schedule line leaves the job not fully paid while others are unpaid."""
+    j = _make_job("Acme")
+    create_invoice(j, "$1,200", installments=3)  # 3 lines of $400
+
+    assert record_payment(j, 1) is not None  # auto-pays line 1 in full
+    assert job_is_fully_paid(j) is False  # lines 2, 3 still unpaid
+
+    assert record_payment(j, 1) is not None  # line 2
+    assert record_payment(j, 1) is not None  # line 3
     assert job_is_fully_paid(j) is True
 
 
-def test_mark_paid_missing_returns_false():
-    """A non-existent invoice returns False, not a silent success."""
+def test_record_payment_missing_invoice_returns_none():
+    """A non-existent invoice returns None, not a silent success."""
     j = _make_job("Acme")
-    create_invoice(j, "$1,200")  # only seq 1 exists
-    assert mark_paid(j, 99) is False       # wrong seq
-    assert mark_paid(999, 1) is False      # wrong job
+    create_invoice(j, "$1,200")  # doc seq 1 exists
+    assert record_payment(j, 99) is None      # wrong doc seq
+    assert record_payment(999, 1) is None      # wrong job
 
 
-def test_list_invoices_carries_composite_key():
-    j1 = _make_job("Acme")
-    j2 = _make_job("Beta")
-    create_invoice(j1, "$1,200")
-    create_invoice(j2, "$800")
+def test_partial_payment_keeps_balance():
+    """A partial payment covers part of a line; the job isn't fully paid."""
+    j = _make_job("Acme")
+    create_invoice(j, "$1,200")
+    res = record_payment(j, 1, amount="600")  # half of the line
+    assert res is not None
+    assert job_is_fully_paid(j) is False
+    pays = get_payments(j, 1)
+    assert float(pays[0][2]) == 600.0
+
+
+def test_refund_is_negative_ledger_row():
+    """A negative payment (refund) reduces the paid balance — storage exists, no command UI yet."""
+    j = _make_job("Acme")
+    create_invoice(j, "$1,200")
+    record_payment(j, 1)            # pay in full -> fully paid
+    assert job_is_fully_paid(j) is True
+    record_payment(j, 1, amount="-200")  # refund: negative ledger row, no line
+    assert job_is_fully_paid(j) is False  # balance reopened
+
+
+def test_list_invoices_shows_derived_status():
+    j = _make_job("Acme")
+    create_invoice(j, "$1,200", installments=2)
     rows = list_invoices()
-    keys = {(r.job_id, r.seq) for r in rows}
-    assert (j1, 1) in keys
-    assert (j2, 1) in keys
-    assert all(r.seq == 1 for r in rows)  # both at seq 1
+    assert any(r.job_id == j for r in rows)
+    # Before any payment the derived status is SENT (nothing paid yet).
+    inv = [r for r in rows if r.job_id == j][0]
+    assert inv.status == "SENT"
+    assert float(inv.total) == 1200.0

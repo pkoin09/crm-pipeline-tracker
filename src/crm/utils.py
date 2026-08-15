@@ -20,13 +20,19 @@ _DATE_FORMATS = (
 
 
 def clean_amount(value: str) -> str:
-    """Strip currency symbols/commas, keeping digits and a decimal point.
+    """Strip currency symbols/commas, keeping digits, a decimal point, and a leading sign.
 
-    "$1,200"  -> "1200"
-    "1,200.5" -> "1200.5"
-    ""        -> "0"
+    "$1,200"   -> "1200"
+    "1,200.5"  -> "1200.5"
+    "-$200"    -> "-200"   (a refund / negative amount keeps its sign)
+    ""         -> "0"
     """
-    return _AMOUNT_RE.sub("", str(value)) or "0"
+    s = str(value).strip()
+    neg = s.startswith("-")
+    cleaned = _AMOUNT_RE.sub("", s) or "0"
+    if neg and cleaned != "0":
+        return "-" + cleaned
+    return cleaned
 
 
 def parse_date(value: str | None) -> date:

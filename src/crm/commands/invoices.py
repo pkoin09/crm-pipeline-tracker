@@ -1,22 +1,49 @@
 """Typer command wrappers for invoice management."""
 
 import logging
+from datetime import date
+
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from crm.models import JobStatus
-from crm.services.invoices import create_invoice, job_is_fully_paid, list_invoices, mark_paid
+from crm.services.invoices import (
+    create_invoice,
+    get_payments,
+    get_schedule,
+    job_is_fully_paid,
+    list_invoices,
+    record_payment,
+)
 from crm.services.jobs import update_job_status
+from crm.utils import parse_date
 
 console = Console()
 log = logging.getLogger(__name__)
 
 
-def invoice(job_id: int, amount: str) -> None:
-    """Create an invoice for a job, record it, and generate its PDF."""
-    log.debug("invoice command: job_id=%s amount=%r", job_id, amount)
-    result = create_invoice(job_id, amount)
+def invoice(
+    job_id: int,
+    amount: str,
+    installments: int = typer.Option(1, "--installments", "-n", help="Split into N scheduled lines."),
+    every: str = typer.Option("month", "--every", help="month|week (installment cadence)."),
+    due: str = typer.Option(None, "--due", help="First due date (M/D/YY or YYYY-MM-DD). Defaults to +14d."),
+    anchor: int = typer.Option(None, "--on", help="Day-of-month to anchor monthly due dates."),
+    memo: str = typer.Option(None, "--memo", help="Free-text line items / notes on the invoice."),
+) -> None:
+    """Create an invoice (optionally in installments), record it, generate its PDF."""
+    log.debug("invoice command: job_id=%s amount=%r installments=%s", job_id, amount, installments)
+    first_due = parse_date(due) if due else None
+    result = create_invoice(
+        job_id,
+        amount,
+        installments=installments,
+        every=every,
+        first_due=first_due,
+        anchor_day=anchor,
+        memo=memo,
+    )
     if result is None:
         console.print(f"[red]Job #{job_id} not found.[/red]")
         raise typer.Exit(1)
@@ -28,52 +55,75 @@ def invoice(job_id: int, amount: str) -> None:
         result["seq"],
         result["client"],
         result["title"],
-        result["amount"],
-        result["due"],
+        result["total"],
+        result["schedule"],
+        [],  # no payments yet on creation
         result["folder_path"],
     )
-    # Advance the job and log the lifecycle event with the PDF's path so the
-    # timeline can link back to the artefact.
     update_job_status(job_id, JobStatus.INVOICED.value, doc_path=out)
-    console.print(f"[bold green]✓ Created[/bold green] {out}")
+    if installments > 1:
+        console.print(
+            f"[bold green]✓ Created[/bold green] invoice #{job_id}-{result['seq']} "
+            f"({installments} installments, {result['total']} total) -> {out}"
+        )
+    else:
+        console.print(f"[bold green]✓ Created[/bold green] invoice #{job_id}-{result['seq']} ({result['total']}) -> {out}")
 
 
 def invoices(
     status: str = typer.Option(
-        None, "--status", "-s", help="Filter by SENT or PAID."
+        None, "--status", "-s", help="Filter by derived status (SENT/PAID/PARTIAL/OVERDUE)."
     ),
 ) -> None:
-    """List invoices, optionally filtered by status."""
+    """List invoice documents, optionally filtered by derived status."""
     log.debug("invoices command: status=%r", status)
     rows = list_invoices(status)
     table = Table(title="Invoices")
     table.add_column("Job", style="bold")
     table.add_column("#", style="cyan")
     table.add_column("Client")
-    table.add_column("Amount")
+    table.add_column("Total")
+    table.add_column("Balance", style="yellow")
     table.add_column("Status")
-    table.add_column("Due")
-    table.add_column("Paid")
+    table.add_column("Doc date")
     for i in rows:
         table.add_row(
-            str(i.job_id), str(i.seq), i.client, str(i.amount), i.status,
-            str(i.due_date), str(i.paid_date),
+            str(i.job_id),
+            str(i.seq),
+            i.client,
+            f"${i.total}" if i.total is not None else "-",
+            f"${i.balance}" if i.balance is not None else "-",
+            str(i.status),
+            str(i.doc_date),
         )
     console.print(table)
 
 
-def pay(job_id: int, seq: int) -> None:
-    """Mark an invoice (per-job sequence number) as paid; advance the job to
-    PAID if all its invoices are paid."""
-    log.debug("pay command: job_id=%s seq=%s", job_id, seq)
-    if not mark_paid(job_id, seq):
-        console.print(f"[red]Invoice (job #{job_id} seq #{seq}) not found.[/red]")
+def pay(
+    job_id: int,
+    seq: int,
+    line: int = typer.Option(None, "--line", help="Pay a specific schedule line."),
+    amount: str = typer.Option(None, "--amount", help="Partial amount (negative = refund)."),
+    on_date: str = typer.Option(None, "--date", help="Payment date (M/D/YY). Defaults to today."),
+) -> None:
+    """Record a payment against an invoice document.
+
+    With no options, pays the next unpaid schedule line in full, today.
+    ``--line N`` targets a specific scheduled line; ``--amount X`` makes a
+    partial (or, with no line, a negative refund); ``--date D`` backdates.
+    """
+    log.debug("pay command: job_id=%s seq=%s line=%s amount=%r", job_id, seq, line, amount)
+    paid_date = parse_date(on_date) if on_date else None
+    result = record_payment(job_id, seq, amount=amount, line=line, paid_date=paid_date)
+    if result is None:
+        console.print(f"[red]Invoice (job #{job_id} doc #{seq}) not found or already fully paid.[/red]")
         raise typer.Exit(1)
+
     if job_is_fully_paid(job_id):
-        update_job_status(job_id, JobStatus.PAID.value)
+        console.print(f"[bold green]✓ Job #{job_id} fully paid -> status PAID.[/bold green]")
+    else:
+        # Calm single line for the common partial case (was two lines in v2).
         console.print(
-            f"[bold green]✓ Job #{job_id} fully paid -> status PAID.[/bold green]"
+            f"[green]✓[/green] Paid line {result['line']} of invoice #{job_id}-{seq}: "
+            f"${result['amount']} (dated {result['paid_date']})."
         )
-    console.print(
-        f"[bold yellow]Invoice (job #{job_id} seq #{seq}) marked PAID.[/bold yellow]"
-    )

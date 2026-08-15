@@ -1,46 +1,93 @@
-# CRM App
+# CRM Pipeline Tracker 🗂️
 
-Minimal freelance CRM & pipeline CLI built on [Typer](https://typer.tiangolo.com/),
-[Rich](https://rich.readthedocs.io/), [DuckDB](https://duckdb.org/), and
-[fpdf2](https://pyfpdf.github.io/fpdf2/) for document generation.
+CRM is a private, local-first CLI that keeps a freelance pipeline honest — from the first application through proposals, contracts, invoices, and getting paid. I built it because a spreadsheet doesn't remind you to follow up, and a SaaS CRM won't run offline on a laptop with no network. It's built on **DuckDB** for the single-file database, **Typer** + **Rich** for the console UX, and **fpdf2** to generate the proposal/contract/invoice PDFs. Everything lives in one project folder — nothing syncs anywhere, and no credentials ever leave your machine.
 
-## Structure
+- The short version of how it works, one document flow:
+  - every job is a numbered folder on disk plus a row in DuckDB (`add` creates both); proposals, contracts, and invoices drop in as PDFs in that folder.
+  - a job is never just a status field — a `job_events` log records the whole lifecycle, and `show <id>` prints it as a timeline.
+
+Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine until the second client overlaps the first — then you forget which one you invoiced, miss a follow-up date, or pay a proposal you never sent. A baseline of structure (a jobs table, a payments ledger, a due-date schedule) removes the forgetting: `crm ls` is today's todo, `crm invoices --status overdue` is your nag, and the event log means "paid but I forgot to flip the status" can't happen — status is *derived*, never stamped.
+
+---
+
+## Contents
+
+1. [Core Philosophy: Your Computer Is the Source of Truth](#core-philosophy-your-computer-is-the-source-of-truth)
+2. [Key Features](#key-features)
+3. [System Architecture](#system-architecture)
+4. [Getting Started](#getting-started)
+5. [Job Status Flow](#job-status-flow)
+6. [Usage](#usage)
+   i. Add a job
+   ii. Move a job through the flow
+   iii. Invoices: documents, schedules, and a payments ledger
+   iv. Record a payment
+   v. The timeline view
+   vi. Meetings
+7. [Deferred — built storage, no UI yet](#deferred--built-storage-no-ui-yet)
+
+---
+
+## Core Philosophy: Your Computer Is the Source of Truth
+
+Most freelance tools want you to log into a web app and let it sync to someone's server. CRM doesn't work that way — it never touches a login, and it doesn't need one. The whole flow looks like this:
+
+- Add a job locally (`crm add`) — it makes a folder, a JSON capture, and a DB row
+- Generate the proposal, contract, and invoice PDFs as the deal moves
+- Record payments against an invoice's ledger when they come in
+- The PDFs and the DB live in the project folder — nothing gets uploaded anywhere
+
+The only thing that ever leaves the folder is whatever you attach to an email yourself — never the ledger, never the DB.
+
+> **Where your data lives:**
+> `data/crm.db` (the DuckDB file), `jobs/<NNN>_<client>/` (per-job folders + PDFs), and `logs/crm.log`. All three are gitignored out of the box, so a database reset or a test run never ends up in a commit by accident.
+
+---
+
+## Key Features
+
+- **Job-centric numbering.** Every job is `#N` (from an in-DB sequence), with a matching `jobs/00N_client/` folder. No remembering "invoice 47" — you track the job, its billing follows.
+- **Lifecycle event log.** Every status change appends a row to `job_events` with a timestamp and any generated PDF path. `crm show <id>` renders it as a timeline, so the history can't drift from the current status.
+- **Invoices as living documents, not rows.** An invoice is one billing document with a `invoice_schedule` (what's due, when) and a `invoice_payments` ledger (what's been received). Installments are a 3-row schedule; full payment is a 1-row schedule — same machine.
+- **Status derived, never stamped.** SENT / PARTIAL / OVERDUE / PAID are computed from the schedule + ledger, not stored columns. The "got paid but forgot to flip the status" failure mode physically can't happen — there's nothing to remember.
+- **Installment billing.** `crm invoice 1 '$1,200' --installments 3` splits the total and spreads due dates monthly, clamping the anchor day to month end (the 31st in Feb becomes the 28th/29th).
+- **Human date parsing.** Type dates the way you write them — `9/1/24`, `9-1-24`, `2024-09-01` all parse. No more DuckDB quietly reading `9` as the year and storing `0009-01-24`.
+- **Generated PDFs.** Proposals, contracts, and invoices write to the job's folder at each milestone; the event log records the path so `show` can surface it.
+- **Schema-migration guard.** A `SCHEMA_VERSION` bump backs up `crm.db` to `crm.db.bak` and recreates the schema, rather than `CREATE TABLE IF NOT EXISTS` silently keeping a stale layout after a reset.
+- **Overdue detection.** `crm invoices --status overdue` finds any invoice with a schedule line past its due date and a short ledger.
+
+---
+
+## System Architecture
 
 ```
-├── data/                    <-- runtime data (gitignored)
-│   └── crm.db               <-- DuckDB database (jobs + invoices)
-├── jobs/                    <-- auto-created per-job folders (gitignored)
-│   └── 001_acme_corp/
-│       ├── info.json        <-- raw JSON capture of the job
+├── data/                    # runtime data (gitignored)
+│   └── crm.db               # DuckDB database (jobs + invoices + events)
+├── jobs/                    # auto-created per-job folders (gitignored)
+│   └── 001_acme/
+│       ├── info.json        # raw JSON capture of the job
+│       ├── proposal.pdf
 │       ├── contract.pdf
-│       ├── invoice.pdf
-│       └── proposal.pdf
-├── logs/                    <-- log output (gitignored)
+│       └── invoice_1.pdf
+├── logs/                    # log output (gitignored)
 │   └── crm.log
+├── tests/                   # pytest suite (no conftest; bootstrap pattern)
 ├── pyproject.toml
-└── src/crm/                 <-- the application package
-    ├── __main__.py          <-- enables `python -m crm`
-    ├── cli.py               <-- Typer app + command wiring
-    ├── config.py            <-- paths, constants, logging setup
-    ├── db.py                <-- get_db() + schema
-    ├── models.py            <-- Job/Invoice dataclasses + status enums
-    ├── utils.py             <-- clean_amount() and other helpers
-    ├── commands/            <-- thin Typer command wrappers
-    ├── services/            <-- business logic (jobs, invoices)
-    └── pdf/                 <-- PDF builders (base, contracts, invoices, proposals)
+└── src/crm/
+    ├── __main__.py          # enables `python -m crm`
+    ├── cli.py               # Typer app + command wiring
+    ├── config.py            # paths, constants (SCHEMA_VERSION, INVOICE_DUE_DAYS)
+    ├── db.py                # get_db() + SCHEMA_SQL + migration guard
+    ├── models.py            # Job/Invoice dataclasses + status enums
+    ├── utils.py             # clean_amount, parse_date, split_amount, spread_due_dates
+    ├── commands/            # thin Typer wrappers (jobs, invoices, show, meeting, …)
+    ├── services/             # business logic (jobs, invoices, events, meetings)
+    └── pdf/                 # PDF builders (base, contracts, invoices, proposals)
 ```
 
-## Commands
+---
 
-`add`, `ls`, `status`, `contract`, `invoice`, `invoices`, `pay`, `proposal`, `meeting`
-
-## Job status flow
-
-APPLIED -> PROPOSED -> ACCEPTED -> COMPLETED -> INVOICED -> PAID (or DENIED).
-
-Custom values (e.g. PRO_BONO) are accepted.
-
-## Usage
+## Getting Started
 
 ```bash
 uv sync                       # install the package + dependencies into .venv
@@ -50,130 +97,113 @@ uv run crm --help
 
 # ...or as a module:
 uv run python -m crm --help
+```
 
-# Add a job (creates jobs/001_acme_corp/ + info.json)
+Defaults honor a `CRM_STATE_DIR` env override (used by the tests), so the database, jobs, and logs can live anywhere you point them.
+
+---
+
+## Job Status Flow
+
+```
+APPLIED → PROPOSED → ACCEPTED → COMPLETED → INVOICED → PAID   (or DENIED)
+```
+
+PAID is special: it's *derived* from the payments ledger, not set by hand. When the ledger covers an invoice's schedule total, the job auto-advances to PAID and stamps `paid_date`. Custom values (e.g. `PRO_BONO`) are accepted by `crm status` for the manual middle steps.
+
+---
+
+## Usage
+
+### i. Add a job
+
+```bash
+# Creates jobs/001_acme/ + info.json. Quote the amount so $ isn't shell-expanded.
 uv run crm add "Acme Corp" "Data Pipeline Script" --pay '$1,200' \
   --url "https://acme.example/jobs/1"
 
-# List jobs by status
-uv run crm ls APPLIED
+uv run crm ls                  # list jobs (all, by default)
+uv run crm ls APPLIED          # filter by status
+```
 
-# Move a job to a new status
-uv run crm status 1 ACTIVE
+### ii. Move a job through the flow
 
-# Generate a contract PDF for a job
-uv run crm contract 1
+```bash
+uv run crm status 1 PROPOSED
+uv run crm status 1 ACCEPTED
+uv run crm contract 1   # creates contract PDF, marks ACCEPTED
+uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
+```
 
-# Generate a proposal PDF for a job
-uv run crm proposal 1
+### iii. Invoices: documents, schedules, and a payments ledger
 
-# Issue an invoice for a job (writes invoice.pdf + records it)
-# NOTE: quote the amount so the shell doesn't expand $1.
+An invoice is a single **document** (e.g. job 1's billing `#1`). It has two sides, each in its own table:
+
+- **`invoice_schedule`** — what the client owes: one row per due milestone (installment 1 due 8/29, installment 2 due 9/29, …). Full payment is just a schedule with one row.
+- **`invoice_payments`** — the **ledger** of what's been received: one row per payment, optionally linked to a schedule line. Refunds are negative rows; overpayments leave a balance sitting on the job.
+
+The invoice **status is never stored** — it's derived from those two tables:
+
+| Status    | When                                                                 |
+|-----------|----------------------------------------------------------------------|
+| `SENT`    | schedule emitted, nothing received yet                              |
+| `PARTIAL` | at least one line partially or fully paid, but the doc isn't settled |
+| `OVERDUE` | a schedule line is past its due date and its ledger is short        |
+| `PAID`    | the ledger covers the schedule total                                |
+
+This removes the "got paid but forgot to flip the status" failure mode — there is nothing to remember. The invoice PDF is regenerated on each payment as a **living document** (schedule / paid-so-far / balance), so the client sees the balance come down over the installment plan.
+
+```bash
+# Issue an invoice (writes invoice_<seq>.pdf + records it)
 uv run crm invoice 1 '$1,200'
 
-# Or break it into installments — one invoice document with a schedule of N
-# due rows (spreads monthly by default, clamping to month end):
+# Or break it into installments — one document with N due rows:
 uv run crm invoice 1 '$1,200' --installments 3          # 3 lines of $400, ~monthly
 uv run crm invoice 1 '$1,200' --installments 3 --on 31   # anchor on the 31st (Feb -> 28/29)
 uv run crm invoice 1 '$1,200' --due 9/30/24              # single invoice, explicit due date
 uv run crm invoice 1 '$1,200' --memo "Data pipeline build + handoff"
 
-# List invoices. Status (SENT/PARTIAL/OVERDUE/PAID) is derived from the
-# schedule + payments ledger, not stored — so it can't go stale.
+# List invoices. Status filters against the derived status.
 uv run crm invoices
 uv run crm invoices --status overdue    # past-due and not yet covered
+```
 
-# Record a payment against an invoice. With no options, pays the next unpaid
-# schedule line in full, today. --line / --amount / --date override.
+### iv. Record a payment
+
+```bash
+# With no options, pays the next unpaid schedule line in full, today.
 uv run crm pay 1 1                  # pays the next unpaid line of job 1's doc #1
 uv run crm pay 1 1 --line 2         # pay a specific scheduled line
 uv run crm pay 1 1 --amount 600     # a partial payment (balance stays open)
-uv run crm pay 1 1 --date 8/15/24    # backdate the payment
-# When the ledger covers the schedule total, the job is auto-advanced to PAID.
+uv run crm pay 1 1 --date 8/15/24   # backdate the payment
+
+# When the ledger covers the schedule total, the job auto-advances to PAID.
 ```
 
-## Invoices: documents, schedules, and a payments ledger
-
-An invoice is a single **document** (e.g. job 1's billing `#1`). It has two
-sides, each stored in its own table:
-
-- **`invoice_schedule`** — what the client owes: one row per due milestone
-  (installment 1 due 8/29, installment 2 due 9/29, …). Full payment is just a
-  schedule with one row.
-- **`invoice_payments`** — the **ledger** of what's been received: one row per
-  payment, optionally linked to a schedule line. Refunds are negative rows;
-  overpayments leave a balance sitting on the job.
-
-The invoice **status is never stored** — it's derived from those two tables:
-
-| Status   | When                                                                 |
-|----------|----------------------------------------------------------------------|
-| `SENT`   | schedule emitted, nothing received yet                              |
-| `PARTIAL`| at least one line partially or fully paid, but the doc isn't settled |
-| `OVERDUE`| a schedule line is past its due date and its ledger is short        |
-| `PAID`   | the ledger covers the schedule total                                 |
-
-This removes the "got paid but forgot to flip the status" failure mode — there
-is nothing to remember. The invoice PDF is regenerated on each payment as a
-**living document** (schedule / paid-so-far / balance), so the client sees the
-balance come down over the installment plan.
-
-> Refunds and cancellations have *storage* in this model (a negative ledger
-> row / a derived write-off) but no dedicated CLI command yet — they'll be
-> surfaced when a real case lands. Incremental billing across multiple
-> separate documents is likewise deferred.
-
-## Job progress example
-
-```bash
-# Apply a job then move through the canonical flow:
-uv run crm add "Acme Corp" "Data Pipeline" --pay '$1,200' --url "https://acme.example/"
-uv run crm add "Sheri" "Portfolio" --pay 'PRO-BONO' --url "https://sheri.example/"
-uv run crm ls APPLIED
-uv run crm status 1 PROPOSED
-uv run crm status 1 ACCEPTED
-uv run crm contract 1   # creates contract PDF, marks ACCEPTED
-uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
-uv run crm invoice 1 '$1,200'            # creates invoice PDF (job 1, doc #1), marks INVOICED
-uv run crm invoice 1 '$1,200' --installments 3   # same total, 3 installments scheduled
-uv run crm pay 1 1        # pays the next unpaid schedule line → derived PAID when the ledger covers the schedule
-```
-
-## Timeline
+### v. The timeline view
 
 ```bash
 # See a job's status, milestone dates, and full lifecycle event log
 uv run crm show 1
 ```
 
-## Meetings
+### vi. Meetings
 
 ```bash
-# Add a meeting note for a job (date as YYYY-MM-DD; time accepts "9:00am", "4:45pm", "16:30")
-uv run crm meeting add 1 2024-09-01 9:00am "Kickoff Call" "Discussed scope and timeline"
-uv run crm meeting add 1 2024-09-01 4:45pm "Kickoff extension Call" "Discussed the team and timeline extension"
-uv run crm meeting add 1 2024-09-01 5:00pm "On call rules" "Discussed contact info when needed off working hours"
-
-# List all meetings (or filter by job)
-uv run crm meeting ls               # all meetings
-uv run crm meeting ls --job 1      # meetings for job #1
+# Add a meeting note for a job (date as M/D/YY or YYYY-MM-DD; time accepts "9:00am", "4:45pm", "16:30")
+uv run crm meeting add 1 9/1/24 9:00am "Kickoff Call" "Discussed scope and timeline"
+uv run crm meeting add 1 9/1/24 4:45pm "Kickoff email follow-up" "Sent recap + next steps"
+uv run crm meeting ls 1
 ```
 
-### Meeting flow example
+---
 
-```bash
-# Add a job (if not already present)
-uv run crm add "Acme Corp" "Data Pipeline" --pay '$1,200' --url "https://acme.example/jobs/1"
+## Deferred — built storage, no UI yet
 
-# Add a meeting for that job (id 1)
-uv run crm meeting add 1 2024-09-02 "Kickoff Call" "Discussed scope and timeline"
+These are modeled in the schema and services but have no dedicated CLI command — they'll be surfaced when a real case lands, not speculatively.
 
-# List meetings for the job
-uv run crm meeting ls --job 1
-```
+- **Refunds** — a refund is a negative `invoice_payments` row; `record_payment` already accepts a negative `--amount`. A dedicated `crm refund` is a thin wrapper waiting to be written.
+- **Cancellation / write-off** — a SENT invoice could be written off as a ledger row with a derived status; the shape is decided, the command isn't.
+- **Incremental / multi-document billing** — distinct milestones across separate invoice documents, with structured line items (`invoice_lines` table). Wait for a real incremental project; upgrading the free-text `memo` to structured lines is an additive schema 3 → 4 move.
 
-Money values are normalized on input — `--pay '$1,200'`, `--pay '1,200'`, and
-`--pay 1200` all store identically as `1200`.
-
-Run from the project directory (paths under `data/`, `jobs/`, `logs/` resolve
-relative to the project root).
+The full work log and rationale live in `current-context.md` and `TODO.md`.

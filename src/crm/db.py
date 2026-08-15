@@ -1,0 +1,154 @@
+"""Database connection and schema initialization."""
+
+import logging
+import shutil
+import time
+
+import duckdb
+
+import crm.config as cfg
+
+log = logging.getLogger(__name__)
+
+# DuckDB takes an exclusive lock on the database file per connection. When two
+# commands (or two terminals) touch the DB at once this raises an
+# ``IOException: Conflicting lock is held ...``. We retry briefly so a transient
+# race doesn't become a hard error; only a genuinely long-lived connection in
+# another session would still need that session to be closed.
+LOCK_WAIT_SECONDS: float = 5.0
+LOCK_POLL_SECONDS: float = 0.1
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY,
+    client VARCHAR,
+    title VARCHAR,
+    url VARCHAR,
+    pay VARCHAR,
+    status VARCHAR DEFAULT 'APPLIED',
+    applied_date DATE DEFAULT CURRENT_DATE,
+    follow_up_date DATE,
+    proposed_date DATE,
+    contract_date DATE,
+    invoice_date DATE,
+    paid_date DATE,
+    folder_path VARCHAR
+);
+CREATE TABLE IF NOT EXISTS invoices (
+    job_id INTEGER NOT NULL REFERENCES jobs(id),
+    seq INTEGER NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    status VARCHAR DEFAULT 'SENT',
+    due_date DATE,
+    paid_date DATE,
+    PRIMARY KEY (job_id, seq)
+);
+CREATE TABLE IF NOT EXISTS meetings (
+    id INTEGER PRIMARY KEY,
+    job_id INTEGER REFERENCES jobs(id),
+    meeting_date DATE,
+    meeting_time TIME,
+    title VARCHAR,
+    notes TEXT
+);
+CREATE TABLE IF NOT EXISTS job_events (
+    id BIGINT PRIMARY KEY,
+    job_id INTEGER REFERENCES jobs(id),
+    kind VARCHAR,
+    doc_path VARCHAR,
+    occurred_at TIMESTAMP,
+    notes TEXT
+);
+CREATE SEQUENCE IF NOT EXISTS seq_job_id START 1;
+CREATE SEQUENCE IF NOT EXISTS seq_meeting_id START 1;
+CREATE SEQUENCE IF NOT EXISTS seq_event_id START 1;
+"""
+
+
+def _schema_meta_table(conn: duckdb.DuckDBPyConnection) -> bool:
+    """Return True if the database already has our schema_meta bookkeeping."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM information_schema.tables "
+        "WHERE table_name = 'schema_meta'"
+    ).fetchone()[0] > 0
+
+
+def _record_schema_version(conn: duckdb.DuckDBPyConnection) -> None:
+    """Create/replace the schema_meta singleton row with the current version."""
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER)")
+    conn.execute("DELETE FROM schema_meta")
+    conn.execute("INSERT INTO schema_meta VALUES (?)", [cfg.SCHEMA_VERSION])
+
+
+def _current_schema_version(conn: duckdb.DuckDBPyConnection) -> int | None:
+    """The recorded schema version of an existing database, or None if fresh."""
+    if not _schema_meta_table(conn):
+        return None
+    row = conn.execute("SELECT version FROM schema_meta").fetchone()
+    return row[0] if row else None
+
+
+def _migrate_if_needed(conn: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """Detect a schema-version mismatch and recover by backup + fresh schema.
+
+    DuckDB has "ALTER TABLE" but no general migration tooling here, and several
+    schema changes (e.g. invoices moving to a per-job composite key) can't be
+    satisfied by old data. Rather than silently keeping a stale layout or
+    destroying data without a trace, we back up the old file and re-create the
+    schema fresh when the stored version is an *older* number than
+    :data:`SCHEMA_VERSION`.
+
+    A fresh DB (version is ``None`` — no ``schema_meta`` yet) is created in place
+    and stamped quietly. Returns the (possibly new) connection.
+    """
+    version = _current_schema_version(conn)
+    if version == cfg.SCHEMA_VERSION:
+        return conn  # up to date
+    if version is None:
+        # Brand-new database: just stamp it and run the schema on this connection.
+        conn.execute(SCHEMA_SQL)
+        _record_schema_version(conn)
+        return conn
+    # Older schema than current: breaking change. Back up and recreate fresh.
+    conn.close()
+    backup = cfg.DB_PATH.with_suffix(cfg.DB_PATH.suffix + ".bak")
+    shutil.copy2(cfg.DB_PATH, backup)
+    cfg.DB_PATH.unlink()
+    log.warning(
+        "Schema version mismatch (have=%s, want=%s). Backed up old DB to %s "
+        "and recreating the schema fresh. Your data is in the backup.",
+        version,
+        cfg.SCHEMA_VERSION,
+        backup,
+    )
+    new_conn = duckdb.connect(str(cfg.DB_PATH))
+    new_conn.execute(SCHEMA_SQL)
+    _record_schema_version(new_conn)
+    return new_conn
+
+
+def get_db() -> duckdb.DuckDBPyConnection:
+    """Open a read-write DuckDB connection and ensure the schema exists.
+
+    If the existing database was written under an older :data:`SCHEMA_VERSION`,
+    it is backed up to ``data/crm.db.bak`` and the schema is recreated fresh
+    (see :func:`_migrate_if_needed`); a brand-new database is created in place.
+
+    Retries for up to :data:`LOCK_WAIT_SECONDS` when the database file is
+    momentarily locked by another process (e.g. a command running in another
+    terminal), so a brief overlap doesn't surface as an error.
+    """
+    cfg.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            conn = duckdb.connect(str(cfg.DB_PATH))
+            conn = _migrate_if_needed(conn)
+            log.debug("Connected to database at %s", cfg.DB_PATH)
+            return conn
+        except duckdb.IOException as exc:
+            if "Conflicting lock" in str(exc) and time.monotonic() < deadline:
+                log.debug("DB locked, retrying in %.2fs", LOCK_POLL_SECONDS)
+                time.sleep(LOCK_POLL_SECONDS)
+                continue
+            raise

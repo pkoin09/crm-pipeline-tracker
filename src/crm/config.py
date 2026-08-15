@@ -1,0 +1,82 @@
+"""Runtime configuration: paths, constants, and logging setup."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+from pathlib import Path
+
+# src/crm/config.py -> parents[2] is the project root (where pyproject.toml lives)
+PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
+
+# Optional env override: point CRM_STATE_DIR at a scratch directory to keep
+# commands/tests off the real state (data/, jobs/, logs/). Fetch via the
+# :func:`state_dir` helper rather than using the module globals if you need
+# the resolved value after an override has been applied at runtime.
+def _state_root() -> Path:
+    env = os.environ.get("CRM_STATE_DIR")
+    return Path(env) if env else PROJECT_ROOT
+
+
+STATE_DIR: Path = _state_root()
+DATA_DIR: Path = STATE_DIR / "data"
+JOBS_DIR: Path = STATE_DIR / "jobs"
+LOG_DIR: Path = STATE_DIR / "logs"
+LOG_PATH: Path = LOG_DIR / "crm.log"
+DB_PATH: Path = DATA_DIR / "crm.db"
+
+DEFAULT_JOB_STATUS: str = "APPLIED"
+DEFAULT_INVOICE_STATUS: str = "SENT"
+FOLLOWUP_DAYS: int = 7
+INVOICE_DUE_DAYS: int = 14
+
+LOGGER_NAME: str = "crm"
+
+# Bump when the schema shape changes in a way old data can't satisfy (e.g. the
+# invoices table moving from a global single-column id to a per-job (job_id, seq)
+# composite key). On a version mismatch, get_db() backs up the existing file and
+# re-creates the schema fresh rather than silently keeping a stale layout. See
+# db.py. Add 1 per breaking change; never reorder existing values.
+SCHEMA_VERSION: int = 2
+
+
+def ensure_dirs() -> None:
+    """Create the runtime data and log directories on first use."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def setup_logging(level: str | None = None) -> logging.Logger:
+    """Configure console + file logging. Safe to call multiple times.
+
+    Defaults to INFO; everything goes to logs/crm.log, warnings+ also to stderr.
+    """
+    ensure_dirs()
+    if level is None:
+        level = "INFO"
+    numeric_level = getattr(logging, level.upper(), logging.INFO)
+
+    root = logging.getLogger()
+    root.setLevel(numeric_level)
+
+    # Avoid duplicate handlers on repeated calls (e.g. tests / re-invocation).
+    if not root.handlers:
+        formatter = logging.Formatter(
+            "%(asctime)s  %(levelname)-7s  %(name)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+
+        console = logging.StreamHandler(sys.stderr)
+        console.setLevel(logging.WARNING)
+        console.setFormatter(formatter)
+        root.addHandler(console)
+
+        file_handler = logging.FileHandler(LOG_PATH)
+        file_handler.setLevel(numeric_level)
+        file_handler.setFormatter(formatter)
+        root.addHandler(file_handler)
+
+    logging.getLogger(LOGGER_NAME).setLevel(numeric_level)
+    return logging.getLogger(LOGGER_NAME)

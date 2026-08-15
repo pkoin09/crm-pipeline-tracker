@@ -1,0 +1,155 @@
+"""Job business logic."""
+
+import json
+import logging
+import os
+from datetime import datetime, timedelta
+
+from crm.config import FOLLOWUP_DAYS
+import crm.config as cfg
+from crm.db import get_db
+from crm.models import Job, JobStatus
+from crm.services.events import log_event
+from crm.utils import clean_amount
+
+log = logging.getLogger(__name__)
+
+_JOB_COLUMNS = (
+    "id, client, title, url, pay, status, applied_date, follow_up_date, "
+    "proposed_date, contract_date, invoice_date, paid_date, folder_path"
+)
+
+# Maps a milestone status to the ``jobs`` column that records *when* it happened.
+# Kept as a denormalised projection for fast ``crm ls``; the ``job_events`` log
+# is the source of truth/history (see current-context.md D3).
+_MILESTONE_DATE_COLUMN = {
+    JobStatus.PROPOSED.value: "proposed_date",
+    JobStatus.ACCEPTED.value: "contract_date",
+    JobStatus.INVOICED.value: "invoice_date",
+    JobStatus.PAID.value: "paid_date",
+}
+
+
+def get_job(job_id: int) -> Job | None:
+    """Fetch a single job by id, or None."""
+    conn = get_db()
+    row = conn.execute(
+        f"SELECT {_JOB_COLUMNS} FROM jobs WHERE id = ?", [job_id]
+    ).fetchone()
+    return Job(*row) if row else None
+
+
+def add_job(
+    client: str,
+    title: str,
+    url: str = "",
+    pay: str = "",
+    status: str = JobStatus.APPLIED.value,
+) -> tuple[int, str]:
+    """Create a job, its folder, info.json, and DB row.
+
+    Returns ``(job_id, folder_path)``.
+    """
+    conn = get_db()
+    pay = clean_amount(pay)
+    job_id = conn.execute("SELECT nextval('seq_job_id')").fetchone()[0]
+    folder_name = f"{job_id:03d}_{client.lower().replace(' ', '_')}"
+    # Resolve under JOBS_DIR (which honours CRM_STATE_DIR) rather than just its
+    # basename: the old `JOBS_DIR.name` form made the path relative to the CWD,
+    # letting test runs leak real job folders into the project tree.
+    folder_path = os.path.join(str(cfg.JOBS_DIR), folder_name)
+    os.makedirs(folder_path, exist_ok=True)
+
+    applied = datetime.now().date()
+    follow_up = applied + timedelta(days=FOLLOWUP_DAYS)
+
+    conn.execute(
+        "INSERT INTO jobs (id, client, title, url, pay, status, "
+        "applied_date, follow_up_date, folder_path) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (job_id, client, title, url, pay, status, applied, follow_up, folder_path),
+    )
+
+    info = {
+        "id": job_id,
+        "client": client,
+        "title": title,
+        "url": url,
+        "pay": pay,
+        "status": status,
+        "applied_date": applied.isoformat(),
+        "follow_up_date": follow_up.isoformat(),
+        "folder_path": folder_path,
+    }
+    with open(os.path.join(folder_path, "info.json"), "w") as f:
+        json.dump(info, f, indent=2)
+
+    # Record the application as the first lifecycle event.
+    log_event(job_id, JobStatus.APPLIED.value, notes=title)
+    log.info("Added job #%s (%s) for %s", job_id, title, client)
+    return job_id, folder_path
+
+
+def list_jobs(status: str | None = None) -> list[Job]:
+    """List jobs, optionally filtered by status (case‑insensitive)."""
+    conn = get_db()
+    if status is None:
+        rows = conn.execute(f"SELECT {_JOB_COLUMNS} FROM jobs").fetchall()
+    else:
+        rows = conn.execute(
+            f"SELECT {_JOB_COLUMNS} FROM jobs WHERE status = ?",
+            [status.upper()],
+        ).fetchall()
+    return [Job(*r) for r in rows]
+
+
+def update_job_status(
+    job_id: int, new_status: str, doc_path: str | None = None
+) -> bool:
+    """Advance a job's status and record a lifecycle event.
+
+    Returns ``True`` if a row was updated, ``False`` if the ``job_id`` does not
+    exist. Also synchronises the ``info.json`` file in the job's folder. If
+    ``new_status`` is a known milestone (PROPOSED/ACCEPTED/INVOICED/PAID), the
+    matching milestone date column on ``jobs`` is stamped to today. A
+    ``job_events`` row is appended with ``kind = new_status`` (carrying
+    ``doc_path`` when a PDF was generated) so the timeline reflects the change.
+    """
+    new_status = new_status.upper()
+    conn = get_db()
+    # DuckDB's Python cursor.rowcount is always -1, so we check existence
+    # explicitly rather than relying on the UPDATE's affected-row count.
+    if not conn.execute("SELECT 1 FROM jobs WHERE id = ?", [job_id]).fetchone():
+        log.warning("Status update: job #%s not found", job_id)
+        return False
+
+    milestone_col = _MILESTONE_DATE_COLUMN.get(new_status)
+    if milestone_col:
+        conn.execute(
+            f"UPDATE jobs SET status = ?, {milestone_col} = CURRENT_DATE "
+            "WHERE id = ?",
+            [new_status, job_id],
+        )
+    else:
+        conn.execute(
+            "UPDATE jobs SET status = ? WHERE id = ?", [new_status, job_id]
+        )
+
+    # Append the lifecycle event (with the artefact's path, if any).
+    log_event(job_id, new_status, doc_path=doc_path)
+
+    # Sync JSON file.
+    job = get_job(job_id)
+    if job and job.folder_path:
+        info_path = os.path.join(job.folder_path, "info.json")
+        try:
+            with open(info_path, "r") as f:
+                info = json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            info = {}
+        info["status"] = new_status
+        if milestone_col:
+            info[milestone_col] = datetime.now().date().isoformat()
+        with open(info_path, "w") as f:
+            json.dump(info, f, indent=2)
+    return True

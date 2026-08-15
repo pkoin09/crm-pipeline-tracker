@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
 
 _AMOUNT_RE = re.compile(r"[^\d.]")
 
@@ -61,3 +62,55 @@ def clamp_to_month_end(day: int, year: int, month: int) -> date:
 
     last = monthrange(year, month)[1]
     return date(year, month, min(day, last))
+
+
+def split_amount(total: str | Decimal, n: int) -> list[Decimal]:
+    """Evenly split ``total`` into ``n`` decimal parts, pennies to the last.
+
+    The parts always sum *exactly* to ``total`` — the rounding remainder is
+    folded into the last bucket so ``$100 / 3`` -> ``$33.33, $33.33, $33.34``,
+    not three rounds of ``$33.33`` (which lose a cent). Money math lives here,
+    never inline in a command — a silent penny drift in the schedule is exactly
+    the kind of bug that's hard to spot later.
+    """
+    if n <= 0:
+        raise ValueError("installments must be a positive number")
+    total_cents = (Decimal(str(total).replace("$", "").replace(",", "")) * 100)
+    base = (total_cents // n).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    parts = [base] * n
+    parts[-1] = total_cents - base * (n - 1)
+    return [p / 100 for p in parts]
+
+
+def spread_due_dates(
+    start: date, n: int, every: str = "month", day: int | None = None
+) -> list[date]:
+    """Spread ``n`` due dates from ``start`` by ``every`` (``month``/``week``/
+    ``days``), monthly dates anchored on ``day`` of month (clamped at month end).
+
+    Monthly anchoring (the default, and what the user's example uses — "every
+    30th") lets Feb shorten to the 28th/29th via :func:`clamp_to_month_end`
+    instead of slipping a whole month. ``day`` defaults to ``start.day``.
+    """
+    if n <= 0:
+        raise ValueError("installments must be a positive number")
+    if every not in ("month", "week", "days"):
+        raise ValueError(f"every must be month/week/days, not {every!r}")
+    anchor = day or start.day
+    out: list[date] = [start]
+    for i in range(1, n):
+        if every == "month":
+            y, m = start.year, ((start.month - 1 + i) % 12) + 1
+            y += (start.month - 1 + i) // 12
+            out.append(clamp_to_month_end(anchor, y, m))
+        elif every == "week":
+            out.append(_add_days(start, 7 * i))
+        else:  # days
+            out.append(_add_days(start, i))
+    return out
+
+
+def _add_days(start: date, days: int) -> date:
+    from datetime import timedelta
+
+    return start + timedelta(days=days)

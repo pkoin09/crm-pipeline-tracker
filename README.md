@@ -71,13 +71,57 @@ uv run crm proposal 1
 # NOTE: quote the amount so the shell doesn't expand $1.
 uv run crm invoice 1 '$1,200'
 
-# List invoices
-uv run crm invoices
-uv run crm invoices --status sent
+# Or break it into installments — one invoice document with a schedule of N
+# due rows (spreads monthly by default, clamping to month end):
+uv run crm invoice 1 '$1,200' --installments 3          # 3 lines of $400, ~monthly
+uv run crm invoice 1 '$1,200' --installments 3 --on 31   # anchor on the 31st (Feb -> 28/29)
+uv run crm invoice 1 '$1,200' --due 9/30/24              # single invoice, explicit due date
+uv run crm invoice 1 '$1,200' --memo "Data pipeline build + handoff"
 
-# Mark an invoice as paid (per-job sequence number; invoice numbering is per-job)
-uv run crm pay 1 1            # pays job 1's first invoice → advances job to PAID when all its invoices are paid
+# List invoices. Status (SENT/PARTIAL/OVERDUE/PAID) is derived from the
+# schedule + payments ledger, not stored — so it can't go stale.
+uv run crm invoices
+uv run crm invoices --status overdue    # past-due and not yet covered
+
+# Record a payment against an invoice. With no options, pays the next unpaid
+# schedule line in full, today. --line / --amount / --date override.
+uv run crm pay 1 1                  # pays the next unpaid line of job 1's doc #1
+uv run crm pay 1 1 --line 2         # pay a specific scheduled line
+uv run crm pay 1 1 --amount 600     # a partial payment (balance stays open)
+uv run crm pay 1 1 --date 8/15/24    # backdate the payment
+# When the ledger covers the schedule total, the job is auto-advanced to PAID.
 ```
+
+## Invoices: documents, schedules, and a payments ledger
+
+An invoice is a single **document** (e.g. job 1's billing `#1`). It has two
+sides, each stored in its own table:
+
+- **`invoice_schedule`** — what the client owes: one row per due milestone
+  (installment 1 due 8/29, installment 2 due 9/29, …). Full payment is just a
+  schedule with one row.
+- **`invoice_payments`** — the **ledger** of what's been received: one row per
+  payment, optionally linked to a schedule line. Refunds are negative rows;
+  overpayments leave a balance sitting on the job.
+
+The invoice **status is never stored** — it's derived from those two tables:
+
+| Status   | When                                                                 |
+|----------|----------------------------------------------------------------------|
+| `SENT`   | schedule emitted, nothing received yet                              |
+| `PARTIAL`| at least one line partially or fully paid, but the doc isn't settled |
+| `OVERDUE`| a schedule line is past its due date and its ledger is short        |
+| `PAID`   | the ledger covers the schedule total                                 |
+
+This removes the "got paid but forgot to flip the status" failure mode — there
+is nothing to remember. The invoice PDF is regenerated on each payment as a
+**living document** (schedule / paid-so-far / balance), so the client sees the
+balance come down over the installment plan.
+
+> Refunds and cancellations have *storage* in this model (a negative ledger
+> row / a derived write-off) but no dedicated CLI command yet — they'll be
+> surfaced when a real case lands. Incremental billing across multiple
+> separate documents is likewise deferred.
 
 ## Job progress example
 
@@ -90,8 +134,9 @@ uv run crm status 1 PROPOSED
 uv run crm status 1 ACCEPTED
 uv run crm contract 1   # creates contract PDF, marks ACCEPTED
 uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
-uv run crm invoice 1 '$1,200'   # creates invoice PDF (job 1, seq 1), marks INVOICED
-uv run crm pay 1 1        # pays job 1 seq 1 → advances job to PAID when all its invoices are paid
+uv run crm invoice 1 '$1,200'            # creates invoice PDF (job 1, doc #1), marks INVOICED
+uv run crm invoice 1 '$1,200' --installments 3   # same total, 3 installments scheduled
+uv run crm pay 1 1        # pays the next unpaid schedule line → derived PAID when the ledger covers the schedule
 ```
 
 ## Timeline

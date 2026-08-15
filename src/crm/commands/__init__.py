@@ -9,8 +9,10 @@ import typer
 
 def register(app: typer.Typer) -> None:
     """Register all CLI commands onto the given Typer app."""
-    from crm.commands import contracts, invoices, jobs, proposals
+    from crm.commands import contracts, invoices, jobs, proposals, meetings, show
 
+    # Register meeting subcommands under the "meeting" namespace
+    app.add_typer(meetings.meeting_app, name="meeting")
     app.command()(jobs.add)
     app.command()(jobs.ls)
     app.command()(jobs.status)
@@ -19,3 +21,4 @@ def register(app: typer.Typer) -> None:
     app.command()(invoices.pay)
     app.command()(contracts.contract)
     app.command()(proposals.proposal)
+    app.command()(show.show)

@@ -12,6 +12,7 @@ from crm.services.invoices import (
     create_invoice,
     get_payments,
     get_schedule,
+    invoice_render_payload,
     job_is_fully_paid,
     list_invoices,
     record_payment,
@@ -118,6 +119,26 @@ def pay(
     if result is None:
         console.print(f"[red]Invoice (job #{job_id} doc #{seq}) not found or already fully paid.[/red]")
         raise typer.Exit(1)
+
+    # The invoice PDF is a living document: re-render it so the ledger that just
+    # changed (schedule / paid-so-far / balance) is what the client sees. A
+    # refund (negative) and a partial payment both change that ledger, so this
+    # runs for every successful write, not just the final one.
+    payload = invoice_render_payload(job_id, seq)
+    if payload is not None:
+        from crm.pdf.invoices import build_invoice_pdf
+
+        out = build_invoice_pdf(
+            payload["job_id"],
+            payload["seq"],
+            payload["client"],
+            payload["title"],
+            payload["total"],
+            payload["schedule"],
+            payload["payments"],
+            payload["folder_path"],
+        )
+        log.info("Re-rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
 
     if job_is_fully_paid(job_id):
         console.print(f"[bold green]✓ Job #{job_id} fully paid -> status PAID.[/bold green]")

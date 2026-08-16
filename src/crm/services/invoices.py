@@ -131,6 +131,47 @@ def get_payments(job_id: int, seq: int) -> list:
     ).fetchall()
 
 
+def invoice_render_payload(job_id: int, seq: int) -> dict | None:
+    """Gather everything :func:`build_invoice_pdf` needs to render an invoice.
+
+    Reuses :func:`get_job` / :func:`get_schedule` / :func:`get_payments` so the
+    row-gathering SQL lives in one place. Returns the dict shape the PDF builder
+    takes (``job_id, seq, client, title, total, schedule, payments,
+    folder_path``) — the same contract :func:`create_invoice` returns at creation
+    (with an empty ledger) — so both the ``invoice`` command (creation) and
+    ``pay`` command (post-payment re-render) feed the builder identically.
+
+    Returns ``None`` if the invoice document doesn't exist, so ``pay`` can take
+    its no-op path without attempting a re-render.
+    """
+    conn = get_db()
+    row = conn.execute(
+        "SELECT j.client, j.title, j.folder_path "
+        "FROM invoices i JOIN jobs j ON i.job_id = j.id "
+        "WHERE i.job_id = ? AND i.seq = ?",
+        [job_id, seq],
+    ).fetchone()
+    if not row:
+        return None
+    client, title, folder_path = row
+    schedule = get_schedule(job_id, seq)
+    total = sum((Decimal(s.amount) for s in schedule), Decimal("0"))
+    payments = get_payments(job_id, seq)
+    return {
+        "job_id": job_id,
+        "seq": seq,
+        "client": client,
+        "title": title,
+        "total": str(total),
+        "schedule": [
+            {"line": s.line, "due_date": s.due_date.isoformat(), "amount": str(s.amount)}
+            for s in schedule
+        ],
+        "payments": list(payments),
+        "folder_path": folder_path,
+    }
+
+
 def _line_coverage(conn, job_id: int, seq: int) -> dict[int, Decimal]:
     """Map schedule line -> total paid against it (refunds count negative)."""
     rows = conn.execute(

@@ -10,6 +10,21 @@ import crm.config as cfg
 
 log = logging.getLogger(__name__)
 
+
+class CRMDBLockedError(Exception):
+    """The CRM database is locked by another CRM process for longer than the
+    retry window (:data:`LOCK_WAIT_SECONDS`).
+
+    Raised from :func:`get_db` instead of letting the raw
+    ``duckdb.IOException (Conflicting lock)`` traceback surface, so the CLI can
+    print a calm, actionable message. A read-only path was deliberately *not*
+    added — on this DuckDB build a read-only open fails instantly against a
+    held write lock and a held read-only open blocks writers with a hard
+    ``ConnectionException`` (no retry), so it would make multi-terminal
+    behavior worse. See current-context.md for the test notes.
+    """
+
+
 # DuckDB takes an exclusive lock on the database file per connection. When two
 # commands (or two terminals) touch the DB at once this raises an
 # ``IOException: Conflicting lock is held ...``. We retry briefly so a transient
@@ -180,8 +195,17 @@ def get_db() -> duckdb.DuckDBPyConnection:
             log.debug("Connected to database at %s", cfg.DB_PATH)
             return conn
         except duckdb.IOException as exc:
-            if "Conflicting lock" in str(exc) and time.monotonic() < deadline:
+            if "Conflicting lock" not in str(exc):
+                raise  # not a lock — let it propagate
+            if time.monotonic() < deadline:
                 log.debug("DB locked, retrying in %.2fs", LOCK_POLL_SECONDS)
                 time.sleep(LOCK_POLL_SECONDS)
                 continue
-            raise
+            # Retry window exhausted: surface a calm, actionable error rather
+            # than a raw duckdb.IOException traceback.
+            log.warning("DB still locked after %.0fs — giving up", LOCK_WAIT_SECONDS)
+            raise CRMDBLockedError(
+                f"the CRM database ({cfg.DB_PATH}) is locked by another CRM "
+                f"process. Close it (or wait for it to finish) and retry. "
+                f"Tried for {LOCK_WAIT_SECONDS:g}s."
+            ) from exc

@@ -21,6 +21,7 @@ from typer.testing import CliRunner
 
 from crm.commands.invoices import invoice as invoice_fn
 from crm.commands.invoices import pay as pay_fn
+from crm.pdf.invoices import invoice_html
 from crm.services.invoices import invoice_render_payload
 from crm.services.jobs import add_job
 
@@ -91,3 +92,35 @@ def test_pay_no_op_does_not_render_for_missing_invoice():
     res = runner.invoke(pay_app, [str(j), "1"])  # no invoice doc exists
     assert res.exit_code == 1, res.output  # record_payment None -> Exit(1)
     assert invoice_render_payload(j, 1) is None
+
+
+def test_invoice_html_carries_schedule_balance_and_sender():
+    """The rendered content (not just 'a PDF exists') flows from ledger → doc.
+
+    Pins that the schedule rows, the per-line Paid/Balance, the total, and the
+    To:/From: blocks appear in the HTML handed to weasyprint — independent of how
+    the PDF compresses its text stream. A 3-installment doc with one line paid
+    should show $400.00 paid, $800.00 still outstanding.
+    """
+    j = add_job("Acme", "Pipeline", "", "$1,200")[0]
+    assert runner.invoke(invoice_app, [str(j), "$1,200", "--installments", "3"]).exit_code == 0
+    assert runner.invoke(pay_app, [str(j), "1"]).exit_code == 0  # pay line 1
+
+    payload = invoice_render_payload(j, 1)
+    assert payload is not None
+    doc = invoice_html(
+        payload["job_id"], payload["seq"], payload["client"], payload["title"],
+        payload["total"], payload["schedule"], payload["payments"],
+    )
+    # identity + title
+    assert "Invoice #1-1" in doc
+    assert "Pipeline" in doc
+    assert "Acme" in doc
+    # the two unpaid lines stay at $400.00; the paid one shows $400.00 paid
+    assert "$400.00" in doc
+    # balance still outstanding after one installment: $800.00
+    assert "$800.00" in doc
+    assert "Thank you for your business." in doc
+    # the parties block is present even with a blank sender (renders &mdash;)
+    assert "To:" in doc and "From:" in doc
+

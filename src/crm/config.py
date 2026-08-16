@@ -33,6 +33,25 @@ INVOICE_DUE_DAYS: int = 14
 
 LOGGER_NAME: str = "crm"
 
+# The "From:" identity on invoice PDFs (the template that inspired the renderer
+# has a sender block). Defaults are blank — every field is overridable via a
+# CRM_SENDER_* env var (name/address/city/state/country), mirroring the
+# CRM_STATE_DIR override pattern. The renderer tolerates missing fields, so a
+# fresh install just prints an empty "From:" rather than "None". Fill these in
+# once (via env, a shell rc, or editing the defaults below) and every invoice
+# carries your details.
+def _sender() -> dict[str, str]:
+    return {
+        "name": os.environ.get("CRM_SENDER_NAME", ""),
+        "address": os.environ.get("CRM_SENDER_ADDRESS", ""),
+        "city": os.environ.get("CRM_SENDER_CITY", ""),
+        "state": os.environ.get("CRM_SENDER_STATE", ""),
+        "country": os.environ.get("CRM_SENDER_COUNTRY", ""),
+    }
+
+
+SENDER: dict[str, str] = _sender()
+
 # Bump when the schema shape changes in a way old data can't satisfy (e.g. the
 # invoices table moving from a global single-column id to a per-job (job_id, seq)
 # composite key). On a version mismatch, get_db() backs up the existing file and

@@ -13,6 +13,7 @@ dependencies = [
     "fpdf2>=2.8.8",
     "rich>=15.0.0",
     "typer>=0.27.1",
+    "weasyprint>=69.0",
 ]
 
 [project.scripts]

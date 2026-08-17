@@ -52,12 +52,26 @@ def create_invoice(
     """
     conn = get_db()
     row = conn.execute(
-        "SELECT client, title, folder_path FROM jobs WHERE id = ?", [job_id]
+        "SELECT j.client, j.title, j.folder_path, "
+        "u.id, u.name, u.city, u.address, u.state, u.postal_code, u.country, "
+        "u.email, u.phone "
+        "FROM jobs j LEFT JOIN users u ON j.user_id = u.id WHERE j.id = ?",
+        [job_id],
     ).fetchone()
     if not row:
         log.warning("Invoice failed: job #%s not found", job_id)
         return None
-    client, title, folder_path = row
+    client, title, folder_path, _uid, _uname, _ucity, _uaddr, _ustate, _uzip, _ucountry, _uemail, _uphone = row
+    user = {
+        "name": client,  # start with the job's client name
+        "address": _uaddr,
+        "city": _ucity,
+        "state": _ustate,
+        "postal_code": _uzip,
+        "country": _ucountry,
+        "email": _uemail,
+        "phone": _uphone,
+    }
 
     seq = conn.execute(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices WHERE job_id = ?", [job_id]
@@ -101,6 +115,7 @@ def create_invoice(
             for i in range(installments)
         ],
         "folder_path": folder_path,
+        "user": user,
     }
 
 
@@ -146,14 +161,26 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
     """
     conn = get_db()
     row = conn.execute(
-        "SELECT j.client, j.title, j.folder_path "
+        "SELECT j.client, j.title, j.folder_path, "
+        "u.city, u.address, u.state, u.postal_code, u.country, u.email, u.phone "
         "FROM invoices i JOIN jobs j ON i.job_id = j.id "
+        "LEFT JOIN users u ON j.user_id = u.id "
         "WHERE i.job_id = ? AND i.seq = ?",
         [job_id, seq],
     ).fetchone()
     if not row:
         return None
-    client, title, folder_path = row
+    client, title, folder_path, ucity, uaddr, ustate, uzip, ucountry, uemail, uphone = row
+    user = {
+        "name": client,
+        "address": uaddr,
+        "city": ucity,
+        "state": ustate,
+        "postal_code": uzip,
+        "country": ucountry,
+        "email": uemail,
+        "phone": uphone,
+    }
     schedule = get_schedule(job_id, seq)
     total = sum((Decimal(s.amount) for s in schedule), Decimal("0"))
     payments = get_payments(job_id, seq)
@@ -169,6 +196,7 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
         ],
         "payments": list(payments),
         "folder_path": folder_path,
+        "user": user,
     }
 
 
@@ -221,12 +249,15 @@ def list_invoices(status: str | None = None) -> list[Invoice]:
     """
     conn = get_db()
     rows = conn.execute(
-        "SELECT i.job_id, i.seq, j.client, i.doc_date, i.memo, i.folder_path "
-        "FROM invoices i JOIN jobs j ON i.job_id = j.id ORDER BY i.job_id, i.seq"
+        "SELECT i.job_id, i.seq, j.client, i.doc_date, i.memo, i.folder_path, "
+        "u.city "
+        "FROM invoices i JOIN jobs j ON i.job_id = j.id "
+        "LEFT JOIN users u ON j.user_id = u.id "
+        "ORDER BY i.job_id, i.seq"
     ).fetchall()
     out: list[Invoice] = []
     want = status.upper() if status else None
-    for job_id, seq, client, doc_date, memo, folder_path in rows:
+    for job_id, seq, client, doc_date, memo, folder_path, city in rows:
         st = _derived_status(job_id, seq)
         if want and st != want:
             continue
@@ -244,6 +275,7 @@ def list_invoices(status: str | None = None) -> list[Invoice]:
                 status=st,
                 total=total,
                 balance=total - paid,
+                city=city,
             )
         )
     return out

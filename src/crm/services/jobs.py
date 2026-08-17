@@ -10,13 +10,18 @@ import crm.config as cfg
 from crm.db import get_db
 from crm.models import Job, JobStatus
 from crm.services.events import log_event
+from crm.services.users import get_or_create_user
 from crm.utils import clean_amount
 
 log = logging.getLogger(__name__)
 
+# Joins jobs to users so callers get user_id and city (for same-name
+# disambiguation in listings) without a second query. ``client`` on ``jobs``
+# stays as the denormalized display name — zero touch on existing display code.
 _JOB_COLUMNS = (
-    "id, client, title, url, pay, status, applied_date, follow_up_date, "
-    "proposed_date, contract_date, invoice_date, paid_date, folder_path"
+    "j.id, j.client, j.title, j.url, j.pay, j.status, "
+    "j.applied_date, j.follow_up_date, j.proposed_date, j.contract_date, "
+    "j.invoice_date, j.paid_date, j.folder_path, j.user_id, u.city"
 )
 
 # Maps a milestone status to the ``jobs`` column that records *when* it happened.
@@ -31,10 +36,15 @@ _MILESTONE_DATE_COLUMN = {
 
 
 def get_job(job_id: int) -> Job | None:
-    """Fetch a single job by id, or None."""
+    """Fetch a single job by id, or None.
+
+    LEFT JOINs users to include ``user_id`` and ``city`` for disambiguation.
+    """
     conn = get_db()
     row = conn.execute(
-        f"SELECT {_JOB_COLUMNS} FROM jobs WHERE id = ?", [job_id]
+        f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN users u ON j.user_id = u.id "
+        "WHERE j.id = ?",
+        [job_id],
     ).fetchone()
     return Job(*row) if row else None
 
@@ -45,13 +55,21 @@ def add_job(
     url: str = "",
     pay: str = "",
     status: str = JobStatus.APPLIED.value,
+    city: str | None = None,
 ) -> tuple[int, str]:
     """Create a job, its folder, info.json, and DB row.
 
-    Returns ``(job_id, folder_path)``.
+    ``city`` disambiguates same-named clients: it's passed to
+    :func:`get_or_create_user` which reuses an existing (name, city) user or
+    creates one. Returns ``(job_id, folder_path)``.
     """
     conn = get_db()
     pay = clean_amount(pay)
+    # Resolve the user (create-or-reuse by name + city). Raises ValueError if
+    # city is None and multiple same-named users already exist — the caller
+    # should pass --city to disambiguate.
+    user = get_or_create_user(client, city)
+
     job_id = conn.execute("SELECT nextval('seq_job_id')").fetchone()[0]
     folder_name = f"{job_id:03d}_{client.lower().replace(' ', '_')}"
     # Resolve under JOBS_DIR (which honours CRM_STATE_DIR) rather than just its
@@ -64,15 +82,17 @@ def add_job(
     follow_up = applied + timedelta(days=FOLLOWUP_DAYS)
 
     conn.execute(
-        "INSERT INTO jobs (id, client, title, url, pay, status, "
+        "INSERT INTO jobs (id, client, user_id, title, url, pay, status, "
         "applied_date, follow_up_date, folder_path) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (job_id, client, title, url, pay, status, applied, follow_up, folder_path),
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (job_id, client, user.id, title, url, pay, status, applied, follow_up, folder_path),
     )
 
     info = {
         "id": job_id,
         "client": client,
+        "user_id": user.id,
+        "city": user.city,
         "title": title,
         "url": url,
         "pay": pay,
@@ -90,14 +110,24 @@ def add_job(
     return job_id, folder_path
 
 
-def list_jobs(status: str | None = None) -> list[Job]:
-    """List jobs, optionally filtered by status (case‑insensitive)."""
+def list_jobs(status: str | None = None, desc: bool = False) -> list[Job]:
+    """List jobs, optionally filtered by status (case‑insensitive).
+
+    ``desc=True`` reverses to most-recent-first (by job id desc). The query
+    LEFT JOINs users so ``job.city`` is populated for same-name disambiguation
+    in the listing.
+    """
     conn = get_db()
+    order = "DESC" if desc else "ASC"
     if status is None:
-        rows = conn.execute(f"SELECT {_JOB_COLUMNS} FROM jobs").fetchall()
+        rows = conn.execute(
+            f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN users u ON j.user_id = u.id "
+            f"ORDER BY j.id {order}"
+        ).fetchall()
     else:
         rows = conn.execute(
-            f"SELECT {_JOB_COLUMNS} FROM jobs WHERE status = ?",
+            f"SELECT {_JOB_COLUMNS} FROM jobs j LEFT JOIN users u ON j.user_id = u.id "
+            f"WHERE j.status = ? ORDER BY j.id {order}",
             [status.upper()],
         ).fetchall()
     return [Job(*r) for r in rows]

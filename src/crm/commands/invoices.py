@@ -60,6 +60,7 @@ def invoice(
         result["schedule"],
         [],  # no payments yet on creation
         result["folder_path"],
+        user=result["user"],
     )
     update_job_status(job_id, JobStatus.INVOICED.value, doc_path=out)
     if installments > 1:
@@ -83,6 +84,7 @@ def invoices(
     table.add_column("Job", style="bold")
     table.add_column("#", style="cyan")
     table.add_column("Client")
+    table.add_column("City")
     table.add_column("Total")
     table.add_column("Balance", style="yellow")
     table.add_column("Status")
@@ -92,6 +94,7 @@ def invoices(
             str(i.job_id),
             str(i.seq),
             i.client,
+            i.city or "",
             f"${i.total}" if i.total is not None else "-",
             f"${i.balance}" if i.balance is not None else "-",
             str(i.status),
@@ -137,6 +140,7 @@ def pay(
             payload["schedule"],
             payload["payments"],
             payload["folder_path"],
+            user=payload["user"],
         )
         log.info("Re-rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
 

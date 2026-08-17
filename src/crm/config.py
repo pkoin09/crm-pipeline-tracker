@@ -42,11 +42,11 @@ LOGGER_NAME: str = "crm"
 # carries your details.
 def _sender() -> dict[str, str]:
     return {
-        "name": os.environ.get("CRM_SENDER_NAME", ""),
-        "address": os.environ.get("CRM_SENDER_ADDRESS", ""),
-        "city": os.environ.get("CRM_SENDER_CITY", ""),
-        "state": os.environ.get("CRM_SENDER_STATE", ""),
-        "country": os.environ.get("CRM_SENDER_COUNTRY", ""),
+        "name": os.environ.get("CRM_SENDER_NAME", "PK Technology LLC"),
+        "address": os.environ.get("CRM_SENDER_ADDRESS", "123 Main St"),
+        "city": os.environ.get("CRM_SENDER_CITY", "Anytown"),
+        "state": os.environ.get("CRM_SENDER_STATE", "CA"),
+        "country": os.environ.get("CRM_SENDER_COUNTRY", "USA"),
     }
 
 
@@ -57,7 +57,7 @@ SENDER: dict[str, str] = _sender()
 # composite key). On a version mismatch, get_db() backs up the existing file and
 # re-creates the schema fresh rather than silently keeping a stale layout. See
 # db.py. Add 1 per breaking change; never reorder existing values.
-SCHEMA_VERSION: int = 3
+SCHEMA_VERSION: int = 4
 
 
 def ensure_dirs() -> None:

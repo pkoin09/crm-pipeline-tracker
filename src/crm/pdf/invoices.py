@@ -24,6 +24,32 @@ from weasyprint import HTML
 log = logging.getLogger(__name__)
 
 
+def _build_to_address(client: str, user: dict | None) -> str:
+    """Render the 'To:' address block for the invoice.
+
+    Uses the full user profile (address/city/state/zip/country) when available;
+    falls back to just the client name string if the profile is absent or empty —
+    same as the original single-name behaviour.
+    """
+    lines: list[str] = []
+    if user and user.get("address"):
+        lines.append(html.escape(str(user["address"])))
+    # City / state / postal line
+    loc_parts = [p for p in (
+        (user or {}).get("city"),
+        (user or {}).get("state"),
+        (user or {}).get("postal_code"),
+    ) if p]
+    if loc_parts:
+        lines.append(html.escape(", ".join(loc_parts)))
+    if (user or {}).get("country"):
+        lines.append(html.escape(str(user["country"])))
+    # Always lead with the name (falls back to the job's client field).
+    name = (user or {}).get("name") or client
+    prefix = html.escape(str(name) or "")
+    return (prefix + "<br>" + "<br>".join(lines)) if lines else prefix
+
+
 def invoice_html(
     job_id: int,
     seq: int,
@@ -32,6 +58,7 @@ def invoice_html(
     total: str,
     schedule: list[dict],
     payments: list[tuple],
+    user: dict | None = None,
 ) -> str:
     """Build the self-contained invoice HTML (head + body) from schedule + ledger.
 
@@ -39,6 +66,10 @@ def invoice_html(
     rendered *content* (schedule rows, per-line balance, totals, sender) lands in
     the document without needing a PDF text-extraction library. The same string
     is what :func:`build_invoice_pdf` hands to weasyprint.
+
+    ``user`` is the client profile dict (name, address, city, state, postal_code,
+    country, email, phone) from the ``users`` table; when present and populated
+    the To: block renders a full address instead of just the name.
     """
     # Per-line coverage so we can show the balance remaining per schedule line.
     coverage: dict[int, float] = {}
@@ -84,12 +115,14 @@ def invoice_html(
         sender_lines.append(sender["country"])
     sender_html = "<br>".join(html.escape(line) for line in sender_lines) or "&mdash;"
 
+    to_html = _build_to_address(client, user)
+
     body = (
         f"<h1>Invoice #{job_id}-{seq}</h1>"
         f"<p class='re'>RE: {html.escape(str(title) or '')}</p>"
         "<table class='parties'><tr>"
         "<td><span class='label'>To:</span><br>"
-        f"{html.escape(str(client) or '')}</td>"
+        f"{to_html}</td>"
         "<td><span class='label'>From:</span><br>"
         f"{sender_html}</td>"
         "</tr></table>"
@@ -113,6 +146,7 @@ def build_invoice_pdf(
     schedule: list[dict],
     payments: list[tuple],
     folder_path: str,
+    user: dict | None = None,
 ) -> str:
     """Write invoice_<seq>.pdf rendering the schedule + ledger; return the path.
 
@@ -121,10 +155,14 @@ def build_invoice_pdf(
     ledger). The balance column is computed from the two. Stays pure of the DB —
     callers pass the rows from the service so the builder can be tested in
     isolation.
+
+    ``user`` is the client profile dict (name, address, city, state, postal_code,
+    country, email, phone) from the ``users`` table; when present the To: block
+    renders a full address instead of just the client name.
     """
     out = Path(folder_path) / f"invoice_{seq}.pdf"
     out.parent.mkdir(parents=True, exist_ok=True)
-    doc = invoice_html(job_id, seq, client, title, total, schedule, payments)
+    doc = invoice_html(job_id, seq, client, title, total, schedule, payments, user=user)
     HTML(string=doc).write_pdf(str(out))
     log.info("Rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
     return str(out)

@@ -6,7 +6,7 @@ CRM is a private, local-first CLI that keeps a freelance pipeline honest — fro
   - every job is a numbered folder on disk plus a row in DuckDB (`add` creates both); proposals, contracts, and invoices drop in as PDFs in that folder.
   - a job is never just a status field — a `job_events` log records the whole lifecycle, and `show <id>` prints it as a timeline.
 
-Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine until the second client overlaps the first — then you forget which one you invoiced, miss a follow-up date, or pay a proposal you never sent. A baseline of structure (a jobs table, a payments ledger, a due-date schedule) removes the forgetting: `crm ls` is today's todo, `crm invoices --status overdue` is your nag, and the event log means "paid but I forgot to flip the status" can't happen — status is *derived*, never stamped.
+Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine until the second client overlaps the first — then you forget which one you invoiced, miss a follow-up date, or pay a proposal you never sent. A baseline of structure (a jobs table, a payments ledger, a due-date schedule) removes the forgetting: `crm ls` is today's todo, `crm invoices --status overdue` is your nag, and the event log means "paid but I forgot to flip the status" can't happen — status is _derived_, never stamped.
 
 ---
 
@@ -24,6 +24,7 @@ Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine un
    iv. Record a payment
    v. The timeline view
    vi. Meetings
+   vii. Client profiles
 7. [Deferred — built storage, no UI yet](#deferred--built-storage-no-ui-yet)
 
 ---
@@ -55,6 +56,7 @@ The only thing that ever leaves the folder is whatever you attach to an email yo
 - **Generated PDFs.** Proposals, contracts, and invoices write to the job's folder at each milestone; the event log records the path so `show` can surface it.
 - **Schema-migration guard.** A `SCHEMA_VERSION` bump backs up `crm.db` to `crm.db.bak` and recreates the schema, rather than `CREATE TABLE IF NOT EXISTS` silently keeping a stale layout after a reset.
 - **Overdue detection.** `crm invoices --status overdue` finds any invoice with a schedule line past its due date and a short ledger.
+- **Client profiles with same-name disambiguation.** Two clients named "Jane Doe" from different cities are distinct users with full address/contact info — invoice PDFs render the correct To: block, and `crm ls` shows the city to tell them apart.
 
 ---
 
@@ -71,17 +73,17 @@ The only thing that ever leaves the folder is whatever you attach to an email yo
 │       └── invoice_1.pdf
 ├── logs/                    # log output (gitignored)
 │   └── crm.log
-├── tests/                   # pytest suite (no conftest; bootstrap pattern)
+├── tests/                   # pytest suite (conftest auto-isolates each test)
 ├── pyproject.toml
 └── src/crm/
     ├── __main__.py          # enables `python -m crm`
     ├── cli.py               # Typer app + command wiring
     ├── config.py            # paths, constants (SCHEMA_VERSION, INVOICE_DUE_DAYS)
     ├── db.py                # get_db() + SCHEMA_SQL + migration guard
-    ├── models.py            # Job/Invoice dataclasses + status enums
+    ├── models.py            # Job/Invoice/User dataclasses + status enums
     ├── utils.py             # clean_amount, parse_date, split_amount, spread_due_dates
-    ├── commands/            # thin Typer wrappers (jobs, invoices, show, meeting, …)
-    ├── services/             # business logic (jobs, invoices, events, meetings)
+    ├── commands/            # thin Typer wrappers (jobs, invoices, show, meeting, user)
+    ├── services/            # business logic (jobs, invoices, events, meetings, users)
     └── pdf/                 # PDF builders (base, contracts, invoices, proposals)
 ```
 
@@ -109,7 +111,7 @@ Defaults honor a `CRM_STATE_DIR` env override (used by the tests), so the databa
 APPLIED → PROPOSED → ACCEPTED → COMPLETED → INVOICED → PAID   (or DENIED)
 ```
 
-PAID is special: it's *derived* from the payments ledger, not set by hand. When the ledger covers an invoice's schedule total, the job auto-advances to PAID and stamps `paid_date`. Custom values (e.g. `PRO_BONO`) are accepted by `crm status` for the manual middle steps.
+PAID is special: it's _derived_ from the payments ledger, not set by hand. When the ledger covers an invoice's schedule total, the job auto-advances to PAID and stamps `paid_date`. Custom values (e.g. `PRO_BONO`) are accepted by `crm status` for the manual middle steps.
 
 ---
 
@@ -139,17 +141,17 @@ uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
 
 An invoice is a single **document** (e.g. job 1's billing `#1`). It has two sides, each in its own table:
 
-- **`invoice_schedule`** — what the client owes: one row per due milestone (installment 1 due 8/29, installment 2 due 9/29, …). Full payment is just a schedule with one row.
-- **`invoice_payments`** — the **ledger** of what's been received: one row per payment, optionally linked to a schedule line. Refunds are negative rows; overpayments leave a balance sitting on the job.
+- `invoice_schedule` — what the client owes: one row per due milestone (installment 1 due 8/29, installment 2 due 9/29, …). Full payment is just a schedule with one row.
+- `invoice_payments` — the **ledger** of what's been received: one row per payment, optionally linked to a schedule line. Refunds are negative rows; overpayments leave a balance sitting on the job.
 
 The invoice **status is never stored** — it's derived from those two tables:
 
 | Status    | When                                                                 |
-|-----------|----------------------------------------------------------------------|
-| `SENT`    | schedule emitted, nothing received yet                              |
+| --------- | -------------------------------------------------------------------- |
+| `SENT`    | schedule emitted, nothing received yet                               |
 | `PARTIAL` | at least one line partially or fully paid, but the doc isn't settled |
-| `OVERDUE` | a schedule line is past its due date and its ledger is short        |
-| `PAID`    | the ledger covers the schedule total                                |
+| `OVERDUE` | a schedule line is past its due date and its ledger is short         |
+| `PAID`    | the ledger covers the schedule total                                 |
 
 This removes the "got paid but forgot to flip the status" failure mode — there is nothing to remember. The invoice PDF is regenerated on each payment as a **living document** (schedule / paid-so-far / balance), so the client sees the balance come down over the installment plan.
 
@@ -196,6 +198,23 @@ uv run crm meeting add 1 9/1/24 4:45pm "Kickoff email follow-up" "Sent recap + n
 uv run crm meeting ls 1
 ```
 
+### vii. Client profiles
+
+```bash
+# Add a job with a city to disambiguate same-named clients
+uv run crm add "Jane Doe" "Bathroom Remodel" --city "San Jose"
+uv run crm add "Jane Doe" "Kitchen Update" --city "San Francisco"
+
+# List all clients
+uv run crm user ls
+
+# View or update a client's profile (address, email, phone, etc.)
+uv run crm user edit 1 --address "101 S Market St" --email "jane@sj.example" --phone "408-555-1234"
+uv run crm user edit 1                          # view-only: prints the full profile
+```
+
+Client profiles are created automatically when you `crm add` a job — no extra step. The address, city, state, and postal code are used by the invoice PDF's To: block, so filling in `crm user edit` once means every future invoice renders correctly.
+
 ---
 
 ## Deferred — built storage, no UI yet
@@ -204,6 +223,6 @@ These are modeled in the schema and services but have no dedicated CLI command �
 
 - **Refunds** — a refund is a negative `invoice_payments` row; `record_payment` already accepts a negative `--amount`. A dedicated `crm refund` is a thin wrapper waiting to be written.
 - **Cancellation / write-off** — a SENT invoice could be written off as a ledger row with a derived status; the shape is decided, the command isn't.
-- **Incremental / multi-document billing** — distinct milestones across separate invoice documents, with structured line items (`invoice_lines` table). Wait for a real incremental project; upgrading the free-text `memo` to structured lines is an additive schema 3 → 4 move.
+- **Incremental / multi-document billing** — distinct milestones across separate invoice documents, with structured line items (`invoice_lines` table). Wait for a real incremental project; upgrading the free-text `memo` to structured lines is an additive schema 4 → 5 move.
 
 The full work log and rationale live in `current-context.md` and `TODO.md`.

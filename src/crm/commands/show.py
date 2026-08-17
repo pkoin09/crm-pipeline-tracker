@@ -20,8 +20,9 @@ def show(job_id: int) -> None:
         console.print(f"[red]Job #{job_id} not found.[/red]")
         raise typer.Exit(1)
 
+    client_label = f"{job.client}" + (f" ({job.city})" if job.city else "")
     console.print(
-        f"[bold]Job #{job.id}:[/bold] {job.title} for [bold]{job.client}[/bold]"
+        f"[bold]Job #{job.id}:[/bold] {job.title} for [bold]{client_label}[/bold]"
     )
     console.print(f"  [dim]status:[/dim] {job.status}")
     console.print(f"  [dim]pay:[/dim] {job.pay or 'TBD'}  [dim]url:[/dim] {job.url or 'N/A'}")

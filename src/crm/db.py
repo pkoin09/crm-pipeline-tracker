@@ -34,9 +34,27 @@ LOCK_WAIT_SECONDS: float = 5.0
 LOCK_POLL_SECONDS: float = 0.1
 
 SCHEMA_SQL = """
+-- A user (client) profile. ``name`` + ``city`` is the disambiguation key that
+-- lets two "Jane Doe"s from different cities coexist as distinct users, each
+-- with their own jobs, invoices, and contact details. Full address fields live
+-- here so invoice PDFs can render a proper To: block. See FEAT-USERS in TODO.md.
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR NOT NULL,
+    city VARCHAR,
+    state VARCHAR,
+    country VARCHAR DEFAULT 'USA',
+    address VARCHAR,
+    postal_code VARCHAR,
+    email VARCHAR,
+    phone VARCHAR,
+    contact VARCHAR,
+    created_at DATE DEFAULT CURRENT_DATE
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
     client VARCHAR,
+    user_id INTEGER REFERENCES users(id),
     title VARCHAR,
     url VARCHAR,
     pay VARCHAR,
@@ -110,6 +128,7 @@ CREATE TABLE IF NOT EXISTS job_events (
 CREATE SEQUENCE IF NOT EXISTS seq_job_id START 1;
 CREATE SEQUENCE IF NOT EXISTS seq_meeting_id START 1;
 CREATE SEQUENCE IF NOT EXISTS seq_event_id START 1;
+CREATE SEQUENCE IF NOT EXISTS seq_user_id START 1;
 """
 
 

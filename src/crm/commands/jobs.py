@@ -17,13 +17,21 @@ def add(
     title: str,
     url: str = "",
     pay: str = "",
+    city: str = typer.Option(
+        None,
+        "--city",
+        "-c",
+        help="Client city — disambiguates same-named clients (two 'Jane Doe' users).",
+    ),
 ) -> None:
     """Log a new job application and create its local folder."""
-    log.debug("add: client=%r title=%r", client, title)
-    job_id, folder = add_job(client, title, url, pay)
+    log.debug("add: client=%r title=%r city=%r", client, title, city)
+    job_id, folder = add_job(client, title, url, pay, city=city)
     console.print(
         f"[bold green]✓ Logged Job #{job_id}:[/bold green] {title} for {client}"
     )
+    if city:
+        console.print(f"[dim]  ({city})[/dim]")
     console.print(f"[dim]Folder: {folder}[/dim]")
 
 
@@ -32,19 +40,25 @@ def ls(
         None,
         help="Filter by status (e.g. APPLIED). Omit to list all jobs.",
     ),
+    desc: bool = typer.Option(
+        False, "--desc", "-d", help="Most recent first (reverse order)."
+    ),
 ) -> None:
     """List jobs, optionally filtered by status."""
-    log.debug("ls: status=%r", status)
-    jobs = list_jobs(status)
+    log.debug("ls: status=%r desc=%r", status, desc)
+    jobs = list_jobs(status, desc=desc)
     title_str = "All Jobs" if status is None else f"Jobs with status: {status.upper()}"
     table = Table(title=title_str)
     table.add_column("ID", style="cyan")
     table.add_column("Client", style="bold")
+    table.add_column("City")
     table.add_column("Title")
     table.add_column("Pay")
     table.add_column("Follow-up Date")
     for j in jobs:
-        table.add_row(str(j.id), j.client, j.title, str(j.pay), str(j.follow_up_date))
+        table.add_row(
+            str(j.id), j.client, j.city or "", j.title, str(j.pay), str(j.follow_up_date)
+        )
     console.print(table)
 
 

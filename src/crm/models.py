@@ -9,6 +9,27 @@ from enum import Enum
 
 
 @dataclass
+class User:
+    """A client/user profile. ``name`` + ``city`` disambiguates same-named users.
+
+    Full billing/contact fields (address, email, phone, etc.) live here so a
+    single source of truth feeds the invoice To: block and follow-up workflow.
+    """
+
+    id: int
+    name: str
+    city: str | None = None
+    state: str | None = None
+    country: str | None = "USA"
+    address: str | None = None
+    postal_code: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    contact: str | None = None
+    created_at: date | None = None
+
+
+@dataclass
 class Job:
     id: int
     client: str
@@ -23,6 +44,8 @@ class Job:
     invoice_date: date | None
     paid_date: date | None
     folder_path: str | None
+    user_id: int | None = None
+    city: str | None = None
 
 
 @dataclass
@@ -45,6 +68,7 @@ class Invoice:
     status: str | None = None  # derived: SENT / PAID / PARTIAL / OVERDUE
     total: Decimal | None = None  # derived: SUM(schedule.amount)
     balance: Decimal | None = None  # derived: total - SUM(payments.amount)
+    city: str | None = None  # from users table, for same-name disambiguation
 
 
 @dataclass

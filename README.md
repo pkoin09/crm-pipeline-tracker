@@ -137,6 +137,12 @@ uv run crm contract 1   # creates contract PDF, marks ACCEPTED
 uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
 ```
 
+> **Proposal notes sideload.** A proposal can carry job-specific context: drop a
+> `"proposal_notes"` key in the job's `info.json` (plain text, newlines become
+> line breaks) and `crm proposal` embeds it before the signature block, so the
+> PDF aligns with whatever was agreed in the thread. Empty or absent → the
+> original layout is unchanged.
+
 ### iii. Invoices: documents, schedules, and a payments ledger
 
 An invoice is a single **document** (e.g. job 1's billing `#1`). It has two sides, each in its own table:

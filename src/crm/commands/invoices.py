@@ -63,6 +63,14 @@ def invoice(
         user=result["user"],
     )
     update_job_status(job_id, JobStatus.INVOICED.value, doc_path=out)
+    # A $0 (pro-bono) invoice is satisfied at creation — advance to PAID right away
+    # so the job isn't stranded at INVOICED with a `crm pay` step that has nothing
+    # to pay (see current-context.md / invoice-ledger memo).
+    if job_is_fully_paid(job_id):
+        update_job_status(job_id, JobStatus.PAID.value)
+        console.print(
+            f"[bold green]✓ Job #{job_id} fully satisfied ($0.00 balance) -> status PAID.[/bold green]"
+        )
     if installments > 1:
         console.print(
             f"[bold green]✓ Created[/bold green] invoice #{job_id}-{result['seq']} "
@@ -120,8 +128,14 @@ def pay(
     paid_date = parse_date(on_date) if on_date else None
     result = record_payment(job_id, seq, amount=amount, line=line, paid_date=paid_date)
     if result is None:
-        console.print(f"[red]Invoice (job #{job_id} doc #{seq}) not found or already fully paid.[/red]")
+        console.print(f"[red]Invoice (job #{job_id} doc #{seq}) not found.[/red]")
         raise typer.Exit(1)
+    if result.get("already_paid"):
+        # Nothing new to record against the ledger (e.g. a $0 pro-bono doc, or an
+        # invoice that's already settled). Don't re-render the PDF; surface a calm
+        # line instead of erroring. (see current-context.md / invoice-ledger memo)
+        console.print(f"[green]✓ Invoice #{job_id}-{seq} is already fully paid.[/green]")
+        return
 
     # The invoice PDF is a living document: re-render it so the ledger that just
     # changed (schedule / paid-so-far / balance) is what the client sees. A

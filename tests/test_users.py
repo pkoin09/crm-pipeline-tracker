@@ -128,3 +128,29 @@ def test_two_users_same_name_both_no_city_creates_two():
     u2 = get_or_create_user("No City Duplicate")
     # Without city disambiguation, same name reuses the single match
     assert u1.id == u2.id
+
+
+# --- silent-merge guard: reuse without --city now warns ---
+
+
+def test_reuse_without_city_warns(caplog):
+    """Reusing a same-named client without --city now warns (was silent)."""
+    import logging
+
+    get_or_create_user("Silent Reuse", "Austin")
+    with caplog.at_level(logging.WARNING, logger="crm.services.users"):
+        reused = get_or_create_user("Silent Reuse")
+    assert "Reusing existing client" in caplog.text
+    assert "Silent Reuse" in caplog.text
+    assert reused.id  # the existing user was reused
+
+
+def test_reuse_with_explicit_city_does_not_warn(caplog):
+    """Re-linking to a known (name, city) client does NOT warn — that's intentional."""
+    import logging
+
+    get_or_create_user("Explicit City Client", "Seattle")
+    with caplog.at_level(logging.WARNING, logger="crm.services.users"):
+        reused = get_or_create_user("Explicit City Client", "Seattle")
+    assert "Reusing existing client" not in caplog.text
+    assert reused.city == "Seattle"

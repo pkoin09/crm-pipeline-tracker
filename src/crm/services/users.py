@@ -74,6 +74,15 @@ def get_or_create_user(name: str, city: str | None = None) -> User:
     if row:
         user = User(*row)
         log.debug("Reused existing user #%s (%s, %s)", user.id, user.name, user.city)
+        # Silent-merge guard: matching on name alone (city is None) can fuse two
+        # genuinely different same-named clients into one record. Warn so the
+        # operator knows an identity was reused and can disambiguate with --city.
+        if city is None:
+            log.warning(
+                "Reusing existing client %r (#%s, city=%r); to add a distinct "
+                "same-named client, pass --city to disambiguate.",
+                user.name, user.id, user.city,
+            )
         return user
 
     # No existing user: create one.

@@ -230,7 +230,11 @@ def _derived_status(job_id: int, seq: int) -> str:
     total_paid = sum(coverage.values())
     today = datetime.now().date()
 
-    if total_paid >= total_due and total_due > 0:
+    # `total_due > 0` is omitted on purpose: a $0 invoice (pro-bono) is satisfied the
+    # moment it exists (paid $0 of $0 -> PAID). Only a document with a real
+    # outstanding balance stays SENT/PARTIAL/OVERDUE. (The `owed > 0` guard that
+    # lived here caused BUG: pro-bono invoices were stranded at SENT.)
+    if total_paid >= total_due:
         return InvoiceStatus.PAID.value
     # Any due line past its date with less than full coverage -> overdue.
     for line, due, amt in schedule:
@@ -330,8 +334,19 @@ def record_payment(
     if line is None and amount is None:
         line = _next_unpaid_line(conn, job_id, seq)
         if line is None:
-            log.warning("Payment: invoice (job #%s doc #%s) already fully paid", job_id, seq)
-            return None
+            # No unpaid schedule line: the document is already settled (incl. a $0
+            # pro-bono invoice, which is trivially satisfied). Don't write a spurious
+            # $0 ledger row — return an "already paid" marker so the CLI can be calm
+            # instead of erroring. (see current-context.md / invoice-ledger memo)
+            log.info("Payment: invoice (job #%s doc #%s) already fully paid", job_id, seq)
+            return {
+                "job_id": job_id,
+                "seq": seq,
+                "line": None,
+                "amount": "0",
+                "paid_date": pdate.isoformat(),
+                "already_paid": True,
+            }
         row = conn.execute(
             "SELECT amount FROM invoice_schedule WHERE job_id=? AND seq=? AND line=?",
             [job_id, seq, line],
@@ -381,8 +396,12 @@ def job_is_fully_paid(job_id: int) -> bool:
     conn = get_db()
     row = conn.execute(
         "SELECT (SELECT COALESCE(SUM(amount),0) FROM invoice_schedule WHERE job_id = ?), "
-        "(SELECT COALESCE(SUM(amount),0) FROM invoice_payments WHERE job_id = ?)",
-        [job_id, job_id],
+        "(SELECT COALESCE(SUM(amount),0) FROM invoice_payments WHERE job_id = ?), "
+        "(SELECT COUNT(*) FROM invoices WHERE job_id = ?)",
+        [job_id, job_id, job_id],
     ).fetchone()
-    owed, paid = Decimal(row[0]), Decimal(row[1])
-    return owed > 0 and paid >= owed
+    owed, paid, has_invoice = Decimal(row[0]), Decimal(row[1]), row[2] > 0
+    # `has_invoice` keeps a job that was never invoiced from reading as "paid" just
+    # because owed == paid == 0. A $0 (pro-bono) invoice *is* satisfied — owed ==
+    # paid == 0 with a document present — so it correctly reads fully paid.
+    return has_invoice and paid >= owed

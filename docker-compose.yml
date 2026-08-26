@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: development
+    container_name: crm-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./apps/api:/app
+      - ./packages/crm-core:/app/packages/crm-core
+      - ./data:/app/data
+      - ./jobs:/app/jobs
+      - ./logs:/app/logs
+    environment:
+      - CRM_STATE_DIR=/app
+      - PYTHONPATH=/app:/app/packages/crm-core/src
+      - UV_SYSTEM_PYTHON=1
+    env_file:
+      - .env
+    command: uv run uvicorn crm_api.main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      target: development
+    container_name: crm-web
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./apps/web:/app
+      - ./packages/shared-types:/app/packages/shared-types
+      - /app/node_modules
+      - /app/.next
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+      - NODE_ENV=development
+    env_file:
+      - .env
+    command: pnpm dev
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  api_node_modules:
+  web_node_modules:
+  web_next_cache:

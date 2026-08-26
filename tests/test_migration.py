@@ -10,8 +10,8 @@ from pathlib import Path
 
 import duckdb
 
-import crm.config as cfg
-from crm.config import SCHEMA_VERSION
+import crm_core.config as cfg
+from crm_core.config import SCHEMA_VERSION
 
 
 def _make_old_schema_db(path: Path) -> None:
@@ -30,15 +30,21 @@ def _make_old_schema_db(path: Path) -> None:
 
 
 def test_old_schema_is_backed_up_and_recreated(monkeypatch, tmp_path):
-    db_path = tmp_path / "state" / "data" / "test.db"
+    # Use default filename crm.db to match cfg.db_path()
+    db_path = tmp_path / "state" / "data" / "crm.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
     _make_old_schema_db(db_path)
     assert db_path.exists()
 
-    monkeypatch.setattr(cfg, "DB_PATH", db_path)
-    from crm.db import get_db
+    monkeypatch.setenv("CRM_STATE_DIR", str(tmp_path / "state"))
+    # Need to reload config module to pick up new env
+    import importlib
+    import crm_core.config as cfg
+    importlib.reload(cfg)
+    import crm_core.db as db_module
+    importlib.reload(db_module)
 
-    conn = get_db()
+    conn = db_module.get_db()
 
     # Fresh schema stamped to the current version.
     assert conn.execute("SELECT version FROM schema_meta").fetchone()[0] == SCHEMA_VERSION
@@ -67,17 +73,19 @@ def test_old_schema_is_backed_up_and_recreated(monkeypatch, tmp_path):
     ).fetchone()[0] == 1
 
 
-def test_fresh_db_is_quiet_no_spurious_backup(tmp_path):
+def test_fresh_db_is_quiet_no_spurious_backup(tmp_path, monkeypatch):
     """A brand-new DB should NOT treat itself as a mismatch (no backup of nothing)."""
     import logging
 
     db_path = tmp_path / "state" / "data" / "test2.db"
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    import crm.config as cfg
-    cfg.DB_PATH = db_path
-
-    import crm.db
+    monkeypatch.setenv("CRM_STATE_DIR", str(tmp_path / "state"))
+    import importlib
+    import crm_core.config as cfg
+    importlib.reload(cfg)
+    import crm_core.db as db_module
+    importlib.reload(db_module)
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
@@ -85,7 +93,7 @@ def test_fresh_db_is_quiet_no_spurious_backup(tmp_path):
     log = logging.getLogger("crm.db")
     log.addHandler(handler)
     try:
-        conn = crm.db.get_db()
+        conn = db_module.get_db()
     finally:
         log.removeHandler(handler)
 

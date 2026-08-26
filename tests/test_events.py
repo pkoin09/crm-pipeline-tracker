@@ -7,10 +7,10 @@ via the payments ledger (schema v3), not stamped by a manual status update.
 
 import duckdb
 
-from crm.models import JobStatus
-from crm.services.events import list_events, log_event
-from crm.services.invoices import create_invoice, record_payment
-from crm.services.jobs import add_job, get_job, update_job_status
+from crm_core.models import JobStatus
+from crm_core.services.events import list_events, log_event
+from crm_core.services.invoices import create_invoice, record_payment
+from crm_core.services.jobs import add_job, get_job, update_job_status
 
 
 def _make_job():

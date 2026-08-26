@@ -6,14 +6,14 @@ Status (SENT/PAID/PARTIAL/OVERDUE) is derived from the two, never stored — so
 there is no "got paid but forgot to flip the status" failure mode.
 """
 
-from crm.services.invoices import (
+from crm_core.services.invoices import (
     create_invoice,
     get_payments,
     job_is_fully_paid,
     list_invoices,
     record_payment,
 )
-from crm.services.jobs import add_job
+from crm_core.services.jobs import add_job
 
 
 def _make_job(client="Acme", title="Pipeline"):

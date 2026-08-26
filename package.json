@@ -1,0 +1,36 @@
+{
+  "name": "crm-monorepo",
+  "version": "0.2.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "cd apps/api && uv run crm-api",
+    "dev:web": "cd apps/web && pnpm dev",
+    "dev:cli": "cd apps/cli && uv run crm",
+    "dev": "pnpm run dev:api & pnpm run dev:web",
+    "build:api": "cd apps/api && uv build",
+    "build:web": "cd apps/web && pnpm build",
+    "build:cli": "cd apps/cli && uv build",
+    "build": "pnpm run build:api && pnpm run build:web && pnpm run build:cli",
+    "test:api": "cd apps/api && uv run pytest",
+    "test:web": "cd apps/web && pnpm test",
+    "test": "pnpm run test:api && pnpm run test:web",
+    "lint:api": "cd apps/api && uv run ruff check .",
+    "lint:web": "cd apps/web && pnpm lint",
+    "lint": "pnpm run lint:api && pnpm run lint:web",
+    "typecheck:web": "cd apps/web && pnpm typecheck",
+    "db:init": "cd apps/api && uv run python -c \"from crm_core.config import ensure_dirs; ensure_dirs(); print('DB initialized')\"",
+    "install:all": "cd apps/api && uv sync && cd ../cli && uv sync && pnpm install --filter ./apps/web --filter ./packages/shared-types",
+    "postinstall": "echo \"Monorepo postinstall: run 'pnpm run install:all' for full setup\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "packageManager": "pnpm@9.0.0"
+}

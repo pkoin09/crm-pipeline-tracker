@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from crm.utils import clamp_to_month_end, clean_amount, split_amount, spread_due_dates
+from crm_core.utils import clamp_to_month_end, clean_amount, split_amount, spread_due_dates
 
 
 # --- clean_amount (negative sign matters for refunds) -----------------------

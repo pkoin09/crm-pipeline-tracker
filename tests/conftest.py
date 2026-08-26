@@ -31,7 +31,7 @@ def isolated_state(tmp_path, monkeypatch):
     (state / "logs").mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CRM_STATE_DIR", str(state))
 
-    import crm.config as cfg
+    import crm_core.config as cfg
 
     monkeypatch.setattr(cfg, "STATE_DIR", state)
     monkeypatch.setattr(cfg, "DATA_DIR", state / "data")
@@ -45,6 +45,6 @@ def isolated_state(tmp_path, monkeypatch):
 @pytest.fixture
 def db():
     """A fresh DuckDB connection against the isolated test database."""
-    from crm.db import get_db
+    from crm_core.db import get_db
 
     return get_db()

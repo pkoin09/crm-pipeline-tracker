@@ -7,8 +7,8 @@ change that re-introduces a stored `status` column is forced to justify itself.
 
 from datetime import date
 
-from crm.services.invoices import _derived_status, create_invoice, list_invoices, record_payment
-from crm.services.jobs import add_job
+from crm_core.services.invoices import _derived_status, create_invoice, list_invoices, record_payment
+from crm_core.services.jobs import add_job
 
 
 def _past_due_invoice(client="Acme"):
@@ -39,7 +39,7 @@ def test_future_due_unpaid_is_sent_not_overdue():
 
 def test_status_is_derived_not_stored():
     """No `status` column exists on the invoices table to flip — it's computed."""
-    from crm.db import get_db
+    from crm_core.db import get_db
 
     conn = get_db()
     cols = {row[1] for row in conn.execute("PRAGMA table_info('invoices')").fetchall()}

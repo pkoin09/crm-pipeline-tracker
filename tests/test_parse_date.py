@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from crm.utils import clamp_to_month_end, parse_date
+from crm_core.utils import clamp_to_month_end, parse_date
 
 
 @pytest.mark.parametrize(

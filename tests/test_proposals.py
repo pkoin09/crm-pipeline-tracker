@@ -10,9 +10,9 @@ silently drop the notes or reorder the block.
 import json
 from pathlib import Path
 
-from crm.commands.proposals import proposal
-from crm.pdf import proposals
-from crm.services.jobs import add_job
+from crm_core.commands.proposals import proposal
+from crm_core.pdf import proposals
+from crm_core.services.jobs import add_job
 
 
 def _capture_write_pdf(monkeypatch):
@@ -97,7 +97,7 @@ def test_proposal_command_embeds_info_json_notes(monkeypatch):
     data["proposal_notes"] = "Client wants a 3-month timeline."
     info_path.write_text(json.dumps(data))
 
-    # proposal() does a lazy `from crm.pdf.proposals import build_proposal_pdf`,
+    # proposal() does a lazy `from crm_core.pdf.proposals import build_proposal_pdf`,
     # so write_pdf (above) is the seam we intercept.
     proposal(job_id)
 

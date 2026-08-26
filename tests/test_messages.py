@@ -9,9 +9,9 @@ conversation left off, short of the full milestone timeline `crm show` prints.
 
 from typer.testing import CliRunner
 
-from crm.cli import app
-from crm.services.jobs import add_job
-from crm.services.meetings import add_meeting
+from crm_core.cli import app
+from crm_core.services.jobs import add_job
+from crm_core.services.meetings import add_meeting
 
 runner = CliRunner()
 

@@ -19,11 +19,11 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from crm.commands.invoices import invoice as invoice_fn
-from crm.commands.invoices import pay as pay_fn
-from crm.pdf.invoices import invoice_html
-from crm.services.invoices import invoice_render_payload
-from crm.services.jobs import add_job
+from crm_core.commands.invoices import invoice as invoice_fn
+from crm_core.commands.invoices import pay as pay_fn
+from crm_core.pdf.invoices import invoice_html
+from crm_core.services.invoices import invoice_render_payload
+from crm_core.services.jobs import add_job
 
 # Register the command functions onto throwaway Typer apps so the CliRunner
 # resolves the typer.Option defaults (--installments 1, --line, --amount, --date)

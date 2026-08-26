@@ -2,8 +2,8 @@
 
 from datetime import date
 
-from crm.services.users import get_or_create_user, get_user, list_users, update_user
-from crm.services.jobs import add_job, get_job
+from crm_core.services.users import get_or_create_user, get_user, list_users, update_user
+from crm_core.services.jobs import add_job, get_job
 
 
 # --- get_or_create_user: basic create / reuse ---
@@ -51,7 +51,7 @@ def test_same_name_no_city_raises_when_multiple():
         get_or_create_user("Ambiguous Person")
         assert False, "Should have raised ValueError"
     except ValueError as e:
-        assert "specify --city" in str(e)
+        assert "Specify --city" in str(e)
 
 
 def test_same_name_no_city_matches_when_only_one_exists():
@@ -138,7 +138,7 @@ def test_reuse_without_city_warns(caplog):
     import logging
 
     get_or_create_user("Silent Reuse", "Austin")
-    with caplog.at_level(logging.WARNING, logger="crm.services.users"):
+    with caplog.at_level(logging.WARNING, logger="crm_core.services.users"):
         reused = get_or_create_user("Silent Reuse")
     assert "Reusing existing client" in caplog.text
     assert "Silent Reuse" in caplog.text
@@ -150,7 +150,7 @@ def test_reuse_with_explicit_city_does_not_warn(caplog):
     import logging
 
     get_or_create_user("Explicit City Client", "Seattle")
-    with caplog.at_level(logging.WARNING, logger="crm.services.users"):
+    with caplog.at_level(logging.WARNING, logger="crm_core.services.users"):
         reused = get_or_create_user("Explicit City Client", "Seattle")
     assert "Reusing existing client" not in caplog.text
     assert reused.city == "Seattle"

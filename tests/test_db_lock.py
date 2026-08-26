@@ -11,13 +11,13 @@ making read commands read-only would make multi-terminal behavior *worse*.
 import duckdb
 import pytest
 
-from crm.db import CRMDBLockedError, get_db
+from crm_core.db import CRMDBLockedError, get_db
 
 
 def test_lock_exhaustion_raises_calm_error(monkeypatch, tmp_path):
     """A held lock past the retry window raises CRMDBLockedError, not IOException."""
-    import crm.db as db
-    import crm.config as cfg
+    import crm_core.db as db
+    import crm_core.config as cfg
 
     monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "locked.db")
     # Shrink the retry window so the test is instant, not a real 5s wait.
@@ -37,8 +37,8 @@ def test_lock_exhaustion_raises_calm_error(monkeypatch, tmp_path):
 
 def test_non_lock_ioexception_still_propagates(monkeypatch, tmp_path):
     """An IOException that isn't a lock isn't swallowed — it propagates as-is."""
-    import crm.db as db
-    import crm.config as cfg
+    import crm_core.db as db
+    import crm_core.config as cfg
 
     monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "ioerr.db")
     monkeypatch.setattr(db, "LOCK_WAIT_SECONDS", 0.0)
@@ -52,7 +52,7 @@ def test_non_lock_ioexception_still_propagates(monkeypatch, tmp_path):
 
 def test_cli_catches_locked_error(monkeypatch):
     """`crm` main() turns a CRMDBLockedError into a calm message + exit 1."""
-    from crm import cli
+    from crm_core import cli
 
     def _boom(*a, **k):
         raise CRMDBLockedError("the CRM database is locked by another CRM process.")

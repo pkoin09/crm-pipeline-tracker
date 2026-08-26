@@ -10,15 +10,15 @@ no-op, and `crm invoice` of a $0 job auto-advances the job straight to PAID.
 import typer
 from typer.testing import CliRunner
 
-from crm.commands.invoices import invoice as invoice_fn
-from crm.commands.invoices import pay as pay_fn
-from crm.services.invoices import (
+from crm_core.commands.invoices import invoice as invoice_fn
+from crm_core.commands.invoices import pay as pay_fn
+from crm_core.services.invoices import (
     _derived_status,
     create_invoice,
     job_is_fully_paid,
     record_payment,
 )
-from crm.services.jobs import add_job, get_job
+from crm_core.services.jobs import add_job, get_job
 
 
 def _make_probono_job():

@@ -7,9 +7,9 @@ just the plain ``print()`` lines — are captured as the text the user would see
 import typer
 from rich.console import Console
 
-from crm.commands import show as show_cmd
-from crm.models import JobStatus
-from crm.services.jobs import add_job, update_job_status
+from crm_core.commands import show as show_cmd
+from crm_core.models import JobStatus
+from crm_core.services.jobs import add_job, update_job_status
 
 
 def _capture(job_id: int) -> str:

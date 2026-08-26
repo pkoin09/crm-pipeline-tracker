@@ -9,12 +9,12 @@ sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
 def test_meetings_table_schema(monkeypatch, tmp_path):
     """Verify meetings table schema and foreign key after schema init."""
-    import crm.config as cfg
+    import crm_core.config as cfg
 
     # redirect DB to temp path
     monkeypatch.setattr(cfg, "DB_PATH", tmp_path / "test.db")
     # import after monkeypatch so get_db uses new path
-    from crm.db import get_db
+    from crm_core.db import get_db
 
     conn = get_db()
     # columns

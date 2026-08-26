@@ -9,3 +9,44 @@ __pycache__/
 *.db
 jobs/
 /logs
+
+# UV
+uv.lock
+.pdm.toml
+.pdm.lock
+
+# Node
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+*.whl
+packages/crm-core/build/
+packages/crm-core/dist/
+
+# IDE / OS
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# API / Web app specific
+apps/api/.env
+apps/api/uv.lock
+apps/web/.next/
+apps/web/out/
+apps/web/.vercel
+
+# Shared
+tsconfig.tsbuildinfo
+
+# Temp
+crm.duckdb

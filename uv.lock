@@ -230,7 +230,7 @@ dependencies = [
     { name = "weasyprint" },
 ]
 wheels = [
-    { filename = "crm_core-0.2.0-py3-none-any.whl", hash = "sha256:af2068a1663b6f8841387f5c580b8c8a264935acc4adc67aa4788ce8808155ac" },
+    { filename = "crm_core-0.2.0-py3-none-any.whl", hash = "sha256:1c14896c787d8570a057d9ef4a9249a89f6a98b11da91b008ed5dc742ba1e9b4" },
 ]
 
 [package.metadata]

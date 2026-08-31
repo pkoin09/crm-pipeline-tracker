@@ -98,10 +98,38 @@ uv sync                       # install the package + dependencies into .venv
 uv run crm --help
 
 # ...or as a module:
-uv run python -m crm --help
+uv run python -m crm_core --help
 ```
 
-Defaults honor a `CRM_STATE_DIR` env override (used by the tests), so the database, jobs, and logs can live anywhere you point them.
+The CLI and API share **one database: `data/crm.db` at this repository root**.
+The path does not depend on which app directory you launch from. All launchers
+use the editable `packages/crm-core` package; do not install its old wheel.
+
+Run `uv sync` at the root and in `apps/api` after dependency changes. Start the
+CLI with `uv run crm ls` at the root, and the API with `pnpm dev:api`.
+
+For isolated tests or an intentional alternate state directory, export the same
+absolute `CRM_STATE_DIR` for both processes. An API-local `.env` does not select
+a separate database. Standalone installations outside this checkout default to
+`~/.crm`. DuckDB may briefly lock the file while another process uses it; the
+shared connection helper retries for up to five seconds.
+
+### Web document flow
+
+Create a client, then select that client's ID when adding a job. Names may repeat;
+nonempty email addresses must be unique (case-insensitive, ignoring surrounding
+spaces). Client IDs stay fixed. Edit contact details on Clients; an existing job's
+client link cannot be reassigned.
+
+Jobs offers proposal and contract PDF actions. Regenerating these documents does
+not move a later-stage job backwards. Invoices supports installments, partial
+payments and balances derived from the ledger. Invalid amounts, overpayments and
+refunds larger than the paid amount are rejected.
+
+The web saves invoice/payment data independently of PDF rendering. Preview and
+Download use the current ledger; Download also replaces `invoice_<seq>.pdf` in
+the job folder. The CLI generates the file immediately. A PDF failure therefore
+does not make a successful web invoice/payment appear to have failed.
 
 ---
 

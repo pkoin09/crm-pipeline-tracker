@@ -7,8 +7,18 @@ from pathlib import Path
 
 from crm_core.services.jobs import get_job, update_job_status
 from crm_core.models import JobStatus
+from crm_core.services.events import log_event
 
 log = logging.getLogger(__name__)
+
+
+def _record_document(job, milestone: str, path: str) -> None:
+    """Record regenerated documents without moving later work backwards."""
+    earlier = {"APPLIED"} if milestone == "PROPOSED" else {"APPLIED", "PROPOSED"}
+    if job.status in earlier:
+        update_job_status(job.id, milestone, doc_path=path)
+    else:
+        log_event(job.id, milestone, doc_path=path, notes="Document generated; job status unchanged")
 
 
 def generate_proposal(job_id: int, extra_notes: Optional[str] = None) -> Dict[str, Any]:
@@ -39,7 +49,7 @@ def generate_proposal(job_id: int, extra_notes: Optional[str] = None) -> Dict[st
         job.folder_path,
         extra_notes=extra_notes,
     )
-    update_job_status(job.id, JobStatus.PROPOSED.value, doc_path=out)
+    _record_document(job, JobStatus.PROPOSED.value, out)
     return {"job_id": job.id, "path": out, "filename": Path(out).name}
 
 
@@ -70,7 +80,7 @@ def generate_contract(job_id: int) -> Dict[str, Any]:
         job.url,
         job.folder_path,
     )
-    update_job_status(job.id, JobStatus.ACCEPTED.value, doc_path=out)
+    _record_document(job, JobStatus.ACCEPTED.value, out)
     return {"job_id": job.id, "path": out, "filename": Path(out).name}
 
 

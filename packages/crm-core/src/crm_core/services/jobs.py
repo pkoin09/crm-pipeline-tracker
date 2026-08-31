@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from datetime import datetime, timedelta
 
 from crm_core.config import FOLLOWUP_DAYS
@@ -10,8 +11,12 @@ import crm_core.config as cfg
 from crm_core.db import get_db
 from crm_core.models import Job, JobStatus
 from crm_core.services.events import log_event
-from crm_core.services.users import get_or_create_user
-from crm_core.utils import clean_amount
+from crm_core.services.users import get_or_create_user, get_user
+from crm_core.utils import clean_amount, parse_money
+
+class ClientReassignmentError(ValueError):
+    """Changing a job client would invalidate existing document ownership."""
+
 
 log = logging.getLogger(__name__)
 
@@ -19,7 +24,7 @@ log = logging.getLogger(__name__)
 # disambiguation in listings) without a second query. ``client`` on ``jobs``
 # stays as the denormalized display name — zero touch on existing display code.
 _JOB_COLUMNS = (
-    "j.id, j.client, j.title, j.url, j.pay, j.status, "
+    "j.id, COALESCE(u.name, j.client), j.title, j.url, j.pay, j.status, "
     "j.applied_date, j.follow_up_date, j.proposed_date, j.contract_date, "
     "j.invoice_date, j.paid_date, j.folder_path, j.user_id, u.city"
 )
@@ -56,6 +61,7 @@ def add_job(
     pay: str = "",
     status: str = JobStatus.APPLIED.value,
     city: str | None = None,
+    user_id: int | None = None,
 ) -> tuple[int, str]:
     """Create a job, its folder, info.json, and DB row.
 
@@ -64,14 +70,24 @@ def add_job(
     creates one. Returns ``(job_id, folder_path)``.
     """
     conn = get_db()
+    if str(pay).strip():
+        if parse_money(pay) < 0:
+            raise ValueError("Job pay cannot be negative")
     pay = clean_amount(pay)
     # Resolve the user (create-or-reuse by name + city). Raises ValueError if
     # city is None and multiple same-named users already exist — the caller
     # should pass --city to disambiguate.
-    user = get_or_create_user(client, city)
+    if not title.strip():
+        raise ValueError("Job title cannot be empty")
+    user = get_user(user_id) if user_id is not None else get_or_create_user(client, city)
+    if user is None:
+        raise ValueError(f"Client not found: {user_id}")
+    client = user.name
+    title = title.strip()
 
     job_id = conn.execute("SELECT nextval('seq_job_id')").fetchone()[0]
-    folder_name = f"{job_id:03d}_{client.lower().replace(' ', '_')}"
+    safe_client = re.sub(r"[^\w-]+", "_", client.lower()).strip("_") or "client"
+    folder_name = f"{job_id:03d}_{safe_client}"
     # Resolve under JOBS_DIR (which honours CRM_STATE_DIR) rather than just its
     # basename: the old `JOBS_DIR.name` form made the path relative to the CWD,
     # letting test runs leak real job folders into the project tree.
@@ -207,20 +223,59 @@ class JobService:
         url: str = "",
         pay: str = "",
         city: str | None = None,
+        user_id: int | None = None,
     ) -> Job:
-        job_id, _ = add_job(client=client, title=title, url=url, pay=pay, city=city)
+        job_id, _ = add_job(client=client, title=title, url=url, pay=pay, city=city, user_id=user_id)
         return get_job(job_id)
+
+    def update_job(self, job_id: int, **kwargs) -> Job | None:
+        job = self.get_job(job_id)
+        if job is None:
+            return None
+        updates = {k: v for k, v in kwargs.items() if k in {"title", "url", "pay"}}
+        for field in updates:
+            if updates[field] is None:
+                raise ValueError(f"{field} cannot be null")
+        if "title" in updates:
+            updates["title"] = updates["title"].strip()
+            if not updates["title"]:
+                raise ValueError("Job title cannot be empty")
+        if "pay" in updates:
+            if str(updates["pay"]).strip() and parse_money(updates["pay"]) < 0:
+                raise ValueError("Job pay cannot be negative")
+            updates["pay"] = clean_amount(updates["pay"])
+        if "user_id" in kwargs and kwargs["user_id"] != job.user_id:
+            raise ClientReassignmentError("A job's client cannot be changed. Create a new job for a different client.")
+        if "client" in kwargs and "user_id" not in kwargs and kwargs["client"] != job.client:
+            raise ClientReassignmentError("A job's client cannot be changed. Create a new job for a different client.")
+        conn = self._get_conn()
+        if updates:
+            conn.execute("UPDATE jobs SET " + ", ".join(f"{key} = ?" for key in updates) + " WHERE id = ?", list(updates.values()) + [job_id])
+        updated = self.get_job(job_id)
+        if updated.folder_path:
+            info_path = os.path.join(updated.folder_path, "info.json")
+            try:
+                with open(info_path) as f:
+                    info = json.load(f)
+            except (FileNotFoundError, json.JSONDecodeError):
+                info = {}
+            info.update(updates)
+            info["city"] = updated.city
+            with open(info_path, "w") as f:
+                json.dump(info, f, indent=2)
+        return updated
 
     def list_jobs(self, status: str | None = None, desc: bool = False) -> list[Job]:
         return list_jobs(status=status, desc=desc)
 
     def transition_job(self, job_id: int, new_status: str) -> bool:
+        job = self.get_job(job_id)
+        if job and job.status == new_status:
+            return True
         return update_job_status(job_id, new_status)
 
     def soft_delete_job(self, job_id: int) -> bool:
-        conn = self._get_conn()
-        conn.execute("UPDATE jobs SET status = 'DENIED' WHERE id = ?", [job_id])
-        return True
+        return self.transition_job(job_id, JobStatus.DENIED.value)
 
     def get_pipeline_counts(self) -> dict:
         conn = self._get_conn()

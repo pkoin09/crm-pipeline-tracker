@@ -18,7 +18,6 @@ from crm_api.schemas.jobs import (
     ALLOWED_TRANSITIONS,
 )
 from crm_api.services.jobs import JobService
-from crm_api.services.events import EventService
 from crm_core.models import JobStatus
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"])
@@ -26,10 +25,6 @@ router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
 def get_job_service() -> JobService:
     return JobService()
-
-
-def get_event_service() -> EventService:
-    return EventService()
 
 
 @router.get("", response_model=JobListResponse)
@@ -58,7 +53,6 @@ def list_jobs(
 def create_job(
     job: JobCreate,
     service: JobService = Depends(get_job_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Create a new job."""
     created = service.create_job(
@@ -67,11 +61,7 @@ def create_job(
         url=job.url,
         pay=job.pay,
         city=job.city,
-    )
-    event_service.log_event(
-        job_id=created.id,
-        kind="job_created",
-        notes=f"Created job '{created.title}' for client '{created.client}'",
+        user_id=job.user_id,
     )
     return JobResponse.model_validate(created)
 
@@ -100,7 +90,6 @@ def update_job(
     job_id: int,
     job_update: JobUpdate,
     service: JobService = Depends(get_job_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Update a job."""
     # Check if job exists
@@ -116,15 +105,12 @@ def update_job(
         # Validate transition
         current_status = existing.status
         allowed = ALLOWED_TRANSITIONS.get(current_status, set())
-        if allowed and status not in allowed:
+        if status != current_status and status not in allowed:
             raise InvalidTransitionError(current_status, status, list(allowed))
 
+        service.validate_financial_status(job_id, status)
+        service.update_job(job_id, **update_data)
         updated = service.transition_job(job_id, status)
-        event_service.log_event(
-            job_id=job_id,
-            kind="status_changed",
-            notes=f"Status changed from {current_status} to {status}",
-        )
     else:
         updated = service.update_job(job_id, **update_data)
 
@@ -138,7 +124,6 @@ def transition_job_status(
     job_id: int,
     transition: JobStatusTransition,
     service: JobService = Depends(get_job_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Transition job to a new status."""
     existing = service.get_job(job_id)
@@ -149,18 +134,13 @@ def transition_job_status(
     requested = transition.status
     allowed = ALLOWED_TRANSITIONS.get(current_status, set())
 
-    if allowed and requested not in allowed:
+    if requested != current_status and requested not in allowed:
         raise InvalidTransitionError(current_status, requested, list(allowed))
 
     updated = service.transition_job(job_id, requested)
     if not updated:
         raise NotFoundError("Job", job_id)
 
-    event_service.log_event(
-        job_id=job_id,
-        kind="status_changed",
-        notes=f"Status changed from {current_status} to {requested}",
-    )
     return JobResponse.model_validate(updated)
 
 
@@ -168,7 +148,6 @@ def transition_job_status(
 def delete_job(
     job_id: int,
     service: JobService = Depends(get_job_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Soft delete a job (marks as DENIED)."""
     existing = service.get_job(job_id)
@@ -176,9 +155,4 @@ def delete_job(
         raise NotFoundError("Job", job_id)
 
     service.soft_delete_job(job_id)
-    event_service.log_event(
-        job_id=job_id,
-        kind="job_deleted",
-        notes=f"Job '{existing.title}' marked as DENIED",
-    )
     return None

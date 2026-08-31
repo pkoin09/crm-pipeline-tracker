@@ -8,13 +8,13 @@ from decimal import Decimal
 from crm_core.db import get_db
 from crm_core.models import InvoiceStatus
 from crm_core.services.jobs import JobService
-from crm_core.services.invoices import InvoiceService, _derived_status
+from crm_core.services.invoices import InvoiceService, _derived_status, _line_coverage
 from crm_core.services.events import EventService
 
 
 class DashboardService:
     def __init__(self, db=None):
-        self.db = db
+        self.db = db if db is not None else get_db()
         self.job_service = JobService(db)
         self.invoice_service = InvoiceService(db)
         self.event_service = EventService(db)
@@ -74,20 +74,20 @@ class DashboardService:
         today = date.today()
         start_of_month = today.replace(day=1)
         revenue_mtd = self.db.execute("""
-            SELECT COALESCE(SUM(CAST(amount AS REAL)), 0)
+            SELECT COALESCE(SUM(amount), 0)
             FROM invoice_payments p
             JOIN invoices i ON p.job_id = i.job_id AND p.seq = i.seq
-            WHERE p.paid_date >= ?
-        """, [start_of_month.isoformat()]).fetchone()[0]
+            WHERE p.paid_date >= ? AND p.paid_date <= ?
+        """, [start_of_month.isoformat(), today.isoformat()]).fetchone()[0]
 
         # Revenue YTD
         start_of_year = today.replace(month=1, day=1)
         revenue_ytd = self.db.execute("""
-            SELECT COALESCE(SUM(CAST(amount AS REAL)), 0)
+            SELECT COALESCE(SUM(amount), 0)
             FROM invoice_payments p
             JOIN invoices i ON p.job_id = i.job_id AND p.seq = i.seq
-            WHERE p.paid_date >= ?
-        """, [start_of_year.isoformat()]).fetchone()[0]
+            WHERE p.paid_date >= ? AND p.paid_date <= ?
+        """, [start_of_year.isoformat(), today.isoformat()]).fetchone()[0]
 
         return {
             "active_jobs": active_jobs or 0,
@@ -123,8 +123,8 @@ class DashboardService:
         results = []
 
         for i in range(months - 1, -1, -1):
-            month_date = today.replace(day=1) - timedelta(days=i * 30)
-            # Approximate month boundaries
+            month_index = today.year * 12 + today.month - 1 - i
+            month_date = date(month_index // 12, month_index % 12 + 1, 1)
             month_start = month_date.replace(day=1)
             if month_date.month == 12:
                 month_end = month_date.replace(year=month_date.year + 1, month=1, day=1) - timedelta(days=1)
@@ -133,8 +133,8 @@ class DashboardService:
 
             row = self.db.execute("""
                 SELECT
-                    COALESCE(SUM(CAST(p.amount AS REAL)), 0) as revenue,
-                    COUNT(DISTINCT p.id) as invoice_count
+                    COALESCE(SUM(p.amount), 0) as revenue,
+                    COUNT(DISTINCT (p.job_id, p.seq)) as invoice_count
                 FROM invoice_payments p
                 JOIN invoices i ON p.job_id = i.job_id AND p.seq = i.seq
                 WHERE p.paid_date >= ? AND p.paid_date <= ?
@@ -177,14 +177,10 @@ class DashboardService:
                 WHERE job_id = ? AND seq = ? ORDER BY paid_date, id
             """, [job_id, seq]).fetchall()
 
-            # Calculate coverage per line
-            coverage = {}
-            for line, amount in payments:
-                if line is not None:
-                    coverage[line] = coverage.get(line, Decimal("0")) + Decimal(amount)
+            coverage = _line_coverage(conn, job_id, seq)
 
             total = sum(Decimal(s[2]) for s in schedule)
-            paid = sum(coverage.values())
+            paid = sum((Decimal(amount) for _line, amount in payments), Decimal("0"))
             balance = total - paid
 
             # Find earliest unpaid due date

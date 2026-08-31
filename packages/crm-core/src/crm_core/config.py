@@ -7,8 +7,15 @@ import os
 import sys
 from pathlib import Path
 
-# src/crm/config.py -> parents[2] is the project root (where pyproject.toml lives)
-PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
+def _project_root() -> Path:
+    # Works for both source and virtualenv installs inside this checkout.
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "pnpm-workspace.yaml").is_file() and (parent / "packages/crm-core").is_dir():
+            return parent
+    return Path.home() / ".crm"
+
+
+PROJECT_ROOT: Path = _project_root()
 
 # Optional env override: point CRM_STATE_DIR at a scratch directory to keep
 # commands/tests off the real state (data/, jobs/, logs/). Fetch via the
@@ -16,7 +23,10 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
 # the resolved value after an override has been applied at runtime.
 def _state_root() -> Path:
     env = os.environ.get("CRM_STATE_DIR")
-    return Path(env) if env else PROJECT_ROOT
+    if not env:
+        return PROJECT_ROOT
+    path = Path(env).expanduser()
+    return (path if path.is_absolute() else PROJECT_ROOT / path).resolve()
 
 
 def state_dir() -> Path:

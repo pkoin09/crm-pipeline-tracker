@@ -11,13 +11,20 @@ export function formatCurrency(value: string | number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(num);
 }
 
+// API calendar dates have no timezone. Parsing them as ISO UTC dates shifts
+// deadlines into the previous day for users west of UTC.
+function displayDate(value: string | Date): Date {
+  if (value instanceof Date) return value;
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+}
+
 export function formatDate(dateString: string | Date): string {
-  const date = typeof dateString === "string" ? new Date(dateString) : dateString;
+  const date = displayDate(dateString);
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -26,7 +33,7 @@ export function formatDate(dateString: string | Date): string {
 }
 
 export function formatDateShort(dateString: string | Date): string {
-  const date = typeof dateString === "string" ? new Date(dateString) : dateString;
+  const date = displayDate(dateString);
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",

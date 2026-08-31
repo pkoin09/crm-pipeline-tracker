@@ -19,10 +19,11 @@ class ClientBase(BaseModel):
 
 
 class ClientCreate(ClientBase):
-    pass
+    model_config = ConfigDict(extra="forbid")
 
 
 class ClientUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: Optional[str] = Field(default=None, min_length=1)
     city: Optional[str] = None
     state: Optional[str] = None

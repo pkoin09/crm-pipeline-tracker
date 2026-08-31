@@ -1,12 +1,8 @@
 """Invoices API router."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import StreamingResponse
-from duckdb import DuckDBPyConnection
-from typing import Optional
-from datetime import date
 
-from crm_api.core.database import get_db
 from crm_api.core.exceptions import NotFoundError
 from crm_api.schemas.invoices import (
     InvoiceCreate,
@@ -17,7 +13,6 @@ from crm_api.schemas.invoices import (
     PaymentResponse,
 )
 from crm_api.services.invoices import InvoiceService
-from crm_api.services.events import EventService
 from crm_api.services.jobs import JobService
 
 router = APIRouter(prefix="/jobs/{job_id}/invoices", tags=["Invoices"])
@@ -25,10 +20,6 @@ router = APIRouter(prefix="/jobs/{job_id}/invoices", tags=["Invoices"])
 
 def get_invoice_service() -> InvoiceService:
     return InvoiceService()
-
-
-def get_event_service() -> EventService:
-    return EventService()
 
 
 def get_job_service() -> JobService:
@@ -49,6 +40,7 @@ def list_invoices(
         page=params.page,
         page_size=params.page_size,
         status=params.status,
+        search=params.search,
     )
     return InvoiceListResponse.create(
         items=[InvoiceResponse.model_validate(i) for i in invoices],
@@ -64,7 +56,6 @@ def create_invoice(
     invoice: InvoiceCreate,
     invoice_service: InvoiceService = Depends(get_invoice_service),
     job_service: JobService = Depends(get_job_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Create a new invoice for a job."""
     # Verify job exists
@@ -80,11 +71,6 @@ def create_invoice(
         first_due=invoice.first_due,
         anchor_day=invoice.anchor_day,
         memo=invoice.memo,
-    )
-    event_service.log_event(
-        job_id=job_id,
-        kind="invoice_created",
-        notes=f"Created invoice #{created.seq} for ${created.total}",
     )
     return InvoiceResponse.model_validate(created)
 
@@ -108,7 +94,6 @@ def record_payment(
     seq: int,
     payment: PaymentCreate,
     invoice_service: InvoiceService = Depends(get_invoice_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Record a payment for an invoice."""
     invoice = invoice_service.get_invoice(job_id, seq)
@@ -124,11 +109,6 @@ def record_payment(
         notes=payment.notes,
     )
 
-    event_service.log_event(
-        job_id=job_id,
-        kind="payment_received",
-        notes=f"Payment of ${result['amount']} recorded for invoice #{seq}",
-    )
     return PaymentResponse(**result)
 
 
@@ -148,7 +128,7 @@ def download_invoice_pdf(
     if not job:
         raise NotFoundError("Job", job_id)
 
-    pdf_bytes = render_invoice_pdf(invoice, job)
+    pdf_bytes = invoice_service.render_pdf(invoice, job)
 
     return StreamingResponse(
         iter([pdf_bytes]),
@@ -167,8 +147,6 @@ def preview_invoice_html(
     job_service: JobService = Depends(get_job_service),
 ):
     """Preview invoice as HTML."""
-    from crm_core.pdf.invoices import render_invoice_html
-
     invoice = invoice_service.get_invoice(job_id, seq)
     if not invoice:
         raise NotFoundError("Invoice", f"{job_id}/{seq}")
@@ -177,5 +155,5 @@ def preview_invoice_html(
     if not job:
         raise NotFoundError("Job", job_id)
 
-    html = render_invoice_html(invoice, job)
+    html = invoice_service.render_html(invoice, job)
     return Response(content=html, media_type="text/html")

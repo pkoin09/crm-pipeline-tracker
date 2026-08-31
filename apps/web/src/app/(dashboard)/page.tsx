@@ -91,7 +91,7 @@ export default function DashboardPage() {
         </div>
         <div className="flex gap-2">
           <Button asChild>
-            <a href="/jobs/new"><Plus className="h-4 w-4 mr-2" />New Job</a>
+            <a href="/jobs?new=1"><Plus className="h-4 w-4 mr-2" />New Job</a>
           </Button>
           <Button variant="outline" asChild>
             <a href="/invoices"><FileText className="h-4 w-4 mr-2" />New Invoice</a>
@@ -195,10 +195,10 @@ export default function DashboardPage() {
             <CardTitle>Quick Actions</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            <QuickAction label="New Job" href="/jobs/new" icon={Briefcase} />
-            <QuickAction label="New Invoice" href="/invoices/new" icon={FileText} />
+            <QuickAction label="New Job" href="/jobs?new=1" icon={Briefcase} />
+            <QuickAction label="New Invoice" href="/invoices?new=1" icon={FileText} />
             <QuickAction label="New Meeting" href="/meetings/new" icon={Calendar} />
-            <QuickAction label="New Client" href="/clients/new" icon={Users} />
+            <QuickAction label="New Client" href="/clients?new=1" icon={Users} />
           </CardContent>
         </Card>
       </div>

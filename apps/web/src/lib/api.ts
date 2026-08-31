@@ -2,16 +2,7 @@ import { customFetch as fetcher } from "./api-generated/mutator";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8000/api/v1";
 
-class ApiError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-    public details?: any
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
+export { ApiError } from "./api-error";
 
 async function request<T>(
   endpoint: string,
@@ -19,20 +10,40 @@ async function request<T>(
 ): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
 
-  try {
-    return await fetcher<T>(url, {
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  } catch (error) {
-    if (error instanceof Error) {
-      throw new ApiError(error.message, 500);
-    }
-    throw error;
+  return fetcher<T>(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+}
+
+export async function allPages<T>(fetchPage: (params: { page: number; page_size: number }) => Promise<{ items: T[]; total_pages: number }>): Promise<T[]> {
+  const items: T[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const result = await fetchPage({ page, page_size: 100 });
+    items.push(...result.items);
+    totalPages = result.total_pages;
+    page += 1;
+  } while (page <= totalPages);
+  return items;
+}
+
+export async function downloadDocument(url: string, filename: string): Promise<void> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error?.message || body.detail || `Download failed (${response.status})`);
   }
+  const blobUrl = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
 export const jobsApi = {
@@ -79,6 +90,7 @@ export const jobsApi = {
 
 export const invoicesApi = {
   list: (params?: {
+    search?: string;
     page?: number;
     page_size?: number;
     status?: string;

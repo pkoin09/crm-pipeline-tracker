@@ -21,8 +21,7 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
-    # CRM State Directory
-    CRM_STATE_DIR: str = ""
+    # Storage uses crm_core.config; export CRM_STATE_DIR for both CLI and API.
 
     # Sender Identity (for invoices)
     CRM_SENDER_NAME: str = "PK Technology LLC"

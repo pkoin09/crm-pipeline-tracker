@@ -134,7 +134,7 @@ def download_invoice_pdf(
         iter([pdf_bytes]),
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="invoice-{job_id}-{seq}.pdf"'
+            "Content-Disposition": f'attachment; filename="{invoice['invoice_number']}.pdf"'
         },
     )
 

@@ -8,22 +8,25 @@ TODO.md BUG-2).
 
 Rendered via weasyprint (HTML → PDF) so the invoice can carry the card / To-From
 / striped-table look. The HTML and its CSS are fully self-contained: no external
-stylesheet, no CDN, no images — keeps the PDF offline-first and CSP-safe. The
+stylesheet or CDN; the logo is embedded — keeps the PDF offline-first. The
 ``schedule`` (what's due) and ``payments`` (what's been received) are passed in,
 so the builder stays pure of the DB and testable in isolation. fpdf2 stays in
 use for proposals/contracts (see ``pdf/contracts.py``, ``pdf/proposals.py``).
 """
 
 import html
+import base64
 import logging
 from pathlib import Path
 from decimal import Decimal
 from crm_core.invoice_ledger import line_coverage
+from crm_core.pdf.base import LOGO_PATH
 
 import crm_core.config as cfg
 from weasyprint import HTML
 
 log = logging.getLogger(__name__)
+LOGO_DATA_URI = "data:image/svg+xml;base64," + base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
 
 
 def _build_to_address(client: str, user: dict | None) -> str:
@@ -63,6 +66,7 @@ def invoice_html(
     user: dict | None = None,
     doc_date: str | None = None,
     memo: str | None = None,
+    invoice_number: str | None = None,
 ) -> str:
     """Build the self-contained invoice HTML (head + body) from schedule + ledger.
 
@@ -120,7 +124,8 @@ def invoice_html(
     to_html = _build_to_address(client, user)
 
     body = (
-        f"<h1>Invoice #{job_id}-{seq}</h1>"
+        f'<img class="logo" src="{LOGO_DATA_URI}" alt="Portfolio logo">'
+        f"<h1>{html.escape(invoice_number) if invoice_number else f'Invoice #{job_id}-{seq}'}</h1>"
         f"<p class='re'>RE: {html.escape(str(title) or '')}</p>"
         + (f"<p>Issued: {html.escape(str(doc_date))}</p>" if doc_date else "")
         + (f"<p class='memo'>{html.escape(memo)}</p>" if memo else "")
@@ -153,6 +158,7 @@ def build_invoice_pdf(
     user: dict | None = None,
     doc_date: str | None = None,
     memo: str | None = None,
+    invoice_number: str | None = None,
 ) -> str:
     """Write invoice_<seq>.pdf rendering the schedule + ledger; return the path.
 
@@ -168,7 +174,7 @@ def build_invoice_pdf(
     """
     out = Path(folder_path) / f"invoice_{seq}.pdf"
     out.parent.mkdir(parents=True, exist_ok=True)
-    doc = invoice_html(job_id, seq, client, title, total, schedule, payments, user=user, doc_date=doc_date, memo=memo)
+    doc = invoice_html(job_id, seq, client, title, total, schedule, payments, user=user, doc_date=doc_date, memo=memo, invoice_number=invoice_number)
     HTML(string=doc).write_pdf(str(out))
     log.info("Rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
     return str(out)
@@ -183,6 +189,7 @@ def _wrap_html(body: str) -> str:
   body {{ font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
          color: #1a1a1a; font-size: 11pt; }}
   h1 {{ font-size: 18pt; margin: 0 0 4pt; letter-spacing: .5pt; }}
+  .logo {{ display: block; width: 18mm; height: auto; margin-bottom: 5mm; }}
   .re {{ color: #555; margin: 0 0 14pt; }}
   .parties {{ width: 100%; border-collapse: collapse; margin-bottom: 14pt; }}
   .parties td {{ width: 50%; vertical-align: top; padding: 8pt 10pt;

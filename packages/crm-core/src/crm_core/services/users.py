@@ -108,9 +108,10 @@ class UserService:
         where_clauses = []
         params = []
 
-        if search:
-            where_clauses.append("(name ILIKE ? OR email ILIKE ?)")
-            params.extend([f"%{search}%", f"%{search}%"])
+        if search and search.strip():
+            where_clauses.append("(contains(lower(name), ?) OR contains(lower(COALESCE(email, '')), ?) OR contains(lower(COALESCE(city, '')), ?) OR CAST(id AS VARCHAR) = ?)")
+            term = search.strip().lower()
+            params.extend([term, term, term, term.lstrip("#")])
 
         where_sql = " WHERE " + " AND ".join(where_clauses) if where_clauses else ""
 

@@ -224,12 +224,13 @@ export default function JobsPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Button variant="ghost" size="icon" onClick={() => handleEdit(job)} aria-label="Edit">
+                            <Button variant="ghost" size="icon" onClick={() => handleEdit(job)} aria-label="Edit" title="Edit job">
                               <Edit className="h-4 w-4" />
                             </Button>
                             <Button variant="ghost" size="icon" onClick={() => handleDelete(job)} aria-label="Delete">
                               <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
+                            <Button variant="outline" size="sm" asChild><a href={`/messages?job=${job.id}`}>Messages</a></Button>
                             <Button variant="outline" size="sm" disabled={documentMutation.isPending} onClick={() => documentMutation.mutate({ job, kind: "proposal" })}>Proposal PDF</Button>
                             <Button variant="outline" size="sm" disabled={documentMutation.isPending} onClick={() => documentMutation.mutate({ job, kind: "contract" })}>Contract PDF</Button>
                             {job.url && (
@@ -285,7 +286,7 @@ export default function JobsPage() {
           {selectedJob && (
             <JobForm
               initialData={selectedJob}
-              onSubmit={(data) => updateMutation.mutate({ id: selectedJob.id, data })}
+              onSubmit={({ title, url, pay }) => updateMutation.mutate({ id: selectedJob.id, data: { title, url, pay } })}
               isLoading={updateMutation.isPending}
               errorMessage={updateMutation.error?.message}
               onClose={() => {

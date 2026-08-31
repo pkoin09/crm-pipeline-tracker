@@ -62,6 +62,7 @@ def add_job(
     status: str = JobStatus.APPLIED.value,
     city: str | None = None,
     user_id: int | None = None,
+    new_client: bool = False,
 ) -> tuple[int, str]:
     """Create a job, its folder, info.json, and DB row.
 
@@ -79,7 +80,14 @@ def add_job(
     # should pass --city to disambiguate.
     if not title.strip():
         raise ValueError("Job title cannot be empty")
-    user = get_user(user_id) if user_id is not None else get_or_create_user(client, city)
+    if new_client and user_id is not None:
+        raise ValueError("Choose an existing client or create a new one, not both")
+    if new_client:
+        from crm_core.services.users import UserService
+        created = UserService(conn).create_user(name=client, city=city)
+        user = get_user(created["id"])
+    else:
+        user = get_user(user_id) if user_id is not None else get_or_create_user(client, city)
     if user is None:
         raise ValueError(f"Client not found: {user_id}")
     client = user.name

@@ -28,7 +28,7 @@ it("submits the chosen client ID when clients share a name", async () => {
 it("sends explicit empty values when existing job fields are cleared", async () => {
   const submit = vi.fn();
   render(<QueryClientProvider client={new QueryClient()}><JobForm initialData={{ id: 8, user_id: 1, client: "Same Name", title: "Existing job", url: "https://example.com", pay: "1200" }} onSubmit={submit} onClose={() => {}} /></QueryClientProvider>);
-  await screen.findByRole("option", { name: "Same Name — first@example.com (#1)" });
+  expect(screen.getByText("Same Name (#1)")).toBeTruthy();
   for (const label of ["URL", "Pay"]) fireEvent.change(screen.getByLabelText(label), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Update Job" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ user_id: 1, url: "", pay: "" })));

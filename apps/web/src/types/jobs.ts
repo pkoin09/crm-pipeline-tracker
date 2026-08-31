@@ -11,7 +11,7 @@ export type JobStatus =
 export const ALLOWED_TRANSITIONS: Record<JobStatus, Set<JobStatus>> = {
   APPLIED: new Set(["PROPOSED", "DENIED"]),
   PROPOSED: new Set(["ACCEPTED", "DENIED"]),
-  ACCEPTED: new Set(["COMPLETED", "INVOICED", "DENIED"]),
+  ACCEPTED: new Set(["ACTIVE", "COMPLETED", "INVOICED", "DENIED"]),
   ACTIVE: new Set(["COMPLETED", "DENIED", "PAID"]),
   COMPLETED: new Set(["INVOICED", "PAID", "DENIED"]),
   INVOICED: new Set(["PAID", "DENIED"]),

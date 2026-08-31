@@ -56,14 +56,17 @@ export function JobForm({ initialData, onSubmit, isLoading, errorMessage, onClos
     <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
       <div className="space-y-2">
         <Label htmlFor="client">Client *</Label>
-        <select disabled={!!initialData?.id} id="client" className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm" {...form.register("user_id")} onChange={(event) => {
+        {initialData?.id ? <>
+          <input type="hidden" {...form.register("user_id")} />
+          <p id="client" className="rounded-md border px-3 py-2">{initialData.client} (#{initialData.user_id})</p>
+        </> : <select id="client" className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm" {...form.register("user_id")} onChange={(event) => {
           const id = Number(event.target.value);
           form.setValue("user_id", id, { shouldValidate: true });
           form.setValue("client", clients.data?.find((client) => client.id === id)?.name || "");
         }}>
           <option value="0">Select a client</option>
           {clients.data?.map((client) => <option key={client.id} value={client.id}>{client.name} — {client.email || "No email"} (#{client.id})</option>)}
-        </select>
+        </select>}
         {initialData?.id && <p className="text-sm text-muted-foreground">Create a new job to use a different client.</p>}
         {clients.isLoading && <p>Loading clients…</p>}
         {clients.error && <p role="alert">Could not load clients: {clients.error.message} <Button type="button" variant="link" onClick={() => clients.refetch()}>Retry</Button></p>}

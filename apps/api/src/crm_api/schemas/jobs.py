@@ -81,7 +81,7 @@ class JobStatus(str):
 ALLOWED_TRANSITIONS: dict[str, Set[str]] = {
     "APPLIED": {"PROPOSED", "DENIED"},
     "PROPOSED": {"ACCEPTED", "DENIED"},
-    "ACCEPTED": {"COMPLETED", "INVOICED", "DENIED"},
+    "ACCEPTED": {"ACTIVE", "COMPLETED", "INVOICED", "DENIED"},
     "ACTIVE": {"COMPLETED", "DENIED", "PAID"},
     "COMPLETED": {"INVOICED", "PAID", "DENIED"},
     "INVOICED": {"PAID", "DENIED"},

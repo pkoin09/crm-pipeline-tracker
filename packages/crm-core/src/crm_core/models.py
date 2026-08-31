@@ -68,6 +68,7 @@ class Invoice:
     status: str | None = None  # derived: SENT / PAID / PARTIAL / OVERDUE
     total: Decimal | None = None  # derived: SUM(schedule.amount)
     balance: Decimal | None = None  # derived: total - SUM(payments.amount)
+    invoice_number: str | None = None
     city: str | None = None  # from users table, for same-name disambiguation
 
 

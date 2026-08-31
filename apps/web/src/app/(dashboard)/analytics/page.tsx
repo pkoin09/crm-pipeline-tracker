@@ -24,9 +24,9 @@ import {
 } from "recharts";
 
 const COLORS = [
-  "hsl(var(--primary))",
-  "hsl(var(--secondary))",
-  "hsl(var(--accent))",
+  "oklch(var(--primary))",
+  "oklch(var(--brand-ink))",
+  "oklch(var(--muted-foreground))",
   "hsl(142, 76%, 36%)",
   "hsl(262, 83%, 58%)",
   "hsl(38, 92%, 50%)",
@@ -149,29 +149,29 @@ export default function AnalyticsPage() {
                   <AreaChart data={revenueData}>
                     <defs>
                       <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                        <stop offset="5%" stopColor="oklch(var(--primary))" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="oklch(var(--primary))" stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="month" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis dataKey="month" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} />
                     <YAxis
                       className="text-xs"
-                      tick={{ fill: "hsl(var(--muted-foreground))" }}
+                      tick={{ fill: "oklch(var(--muted-foreground))" }}
                       tickFormatter={(value) => formatCurrency(value)}
                     />
                     <Tooltip
                       formatter={(value: number) => [formatCurrency(value), "Revenue"]}
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "oklch(var(--card))",
+                        border: "1px solid oklch(var(--border))",
                         borderRadius: "8px",
                       }}
                     />
                     <Area
                       type="monotone"
                       dataKey="revenue"
-                      stroke="hsl(var(--primary))"
+                      stroke="oklch(var(--primary))"
                       fillOpacity={1}
                       fill="url(#colorRevenue)"
                       strokeWidth={2}
@@ -203,7 +203,6 @@ export default function AnalyticsPage() {
                       paddingAngle={2}
                       dataKey="count"
                       nameKey="status"
-                      label={({ status, count, percent }) => `${status}: ${count} (${(percent * 100).toFixed(0)}%)`}
                       labelLine={false}
                     >
                       {pipelineData.map((entry, index) => (
@@ -213,8 +212,8 @@ export default function AnalyticsPage() {
                     <Tooltip
                       formatter={(value: number) => [value, "Jobs"]}
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "oklch(var(--card))",
+                        border: "1px solid oklch(var(--border))",
                         borderRadius: "8px",
                       }}
                     />
@@ -224,6 +223,14 @@ export default function AnalyticsPage() {
                 <div className="h-full flex items-center justify-center text-muted-foreground">No pipeline data</div>
               )}
             </div>
+            <ul className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
+              {pipelineData.filter((entry) => entry.count > 0).map((entry) => (
+                <li key={entry.status} className="flex items-center gap-2">
+                  <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: entry.color }} />
+                  <span>{entry.status}: {entry.count}</span>
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       </div>
@@ -240,10 +247,10 @@ export default function AnalyticsPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={revenueData}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="month" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis dataKey="month" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} />
                     <YAxis
                       className="text-xs"
-                      tick={{ fill: "hsl(var(--muted-foreground))" }}
+                      tick={{ fill: "oklch(var(--muted-foreground))" }}
                       tickFormatter={(value) => formatCurrency(value)}
                     />
                     <Tooltip
@@ -252,12 +259,12 @@ export default function AnalyticsPage() {
                         name === "revenue" ? "Revenue" : "Invoices",
                       ]}
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "oklch(var(--card))",
+                        border: "1px solid oklch(var(--border))",
                         borderRadius: "8px",
                       }}
                     />
-                    <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="revenue" fill="oklch(var(--primary))" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -277,13 +284,13 @@ export default function AnalyticsPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={agingData} layout="vertical">
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis type="number" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis dataKey="bucket" type="category" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} width={100} />
+                    <XAxis type="number" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} />
+                    <YAxis dataKey="bucket" type="category" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} width={100} />
                     <Tooltip
                       formatter={(value: number) => [value, "Invoices"]}
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "oklch(var(--card))",
+                        border: "1px solid oklch(var(--border))",
                         borderRadius: "8px",
                       }}
                     />
@@ -319,13 +326,13 @@ export default function AnalyticsPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={pipelineData} layout="vertical">
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis type="number" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis dataKey="status" type="category" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} width={100} />
+                    <XAxis type="number" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} />
+                    <YAxis dataKey="status" type="category" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} width={100} />
                     <Tooltip
                       formatter={(value: number) => [value, "Jobs"]}
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "oklch(var(--card))",
+                        border: "1px solid oklch(var(--border))",
                         borderRadius: "8px",
                       }}
                     />
@@ -353,17 +360,17 @@ export default function AnalyticsPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={revenueData}>
                     <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                    <XAxis dataKey="month" className="text-xs" tick={{ fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis dataKey="month" className="text-xs" tick={{ fill: "oklch(var(--muted-foreground))" }} />
                     <YAxis
                       className="text-xs"
-                      tick={{ fill: "hsl(var(--muted-foreground))" }}
+                      tick={{ fill: "oklch(var(--muted-foreground))" }}
                       tickFormatter={(value) => formatCurrency(value)}
                     />
                     <YAxis
                       yAxisId="right"
                       orientation="right"
                       className="text-xs"
-                      tick={{ fill: "hsl(var(--muted-foreground))" }}
+                      tick={{ fill: "oklch(var(--muted-foreground))" }}
                       tickFormatter={(value) => value}
                     />
                     <Tooltip
@@ -372,25 +379,25 @@ export default function AnalyticsPage() {
                         name === "revenue" ? "Revenue" : "Invoices",
                       ]}
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "oklch(var(--card))",
+                        border: "1px solid oklch(var(--border))",
                         borderRadius: "8px",
                       }}
                     />
                     <Line
                       type="monotone"
                       dataKey="revenue"
-                      stroke="hsl(var(--primary))"
+                      stroke="oklch(var(--primary))"
                       strokeWidth={2}
-                      dot={{ fill: "hsl(var(--primary))", strokeWidth: 2 }}
+                      dot={{ fill: "oklch(var(--primary))", strokeWidth: 2 }}
                     />
                     <Line
                       type="monotone"
                       dataKey="invoice_count"
-                      stroke="hsl(var(--secondary))"
+                      stroke="oklch(var(--brand-ink))"
                       strokeWidth={2}
                       strokeDasharray="5 5"
-                      dot={{ fill: "hsl(var(--secondary))", strokeWidth: 2 }}
+                      dot={{ fill: "oklch(var(--brand-ink))", strokeWidth: 2 }}
                       yAxisId="right"
                     />
                   </LineChart>
@@ -405,7 +412,7 @@ export default function AnalyticsPage() {
                 <span>Revenue</span>
               </div>
               <div className="flex items-center gap-1">
-                <div className="w-4 h-1 border-t-2 border-dashed border-secondary" />
+                <div className="w-4 h-1 border-t-2 border-dashed border-brand-ink" />
                 <span>Invoice Count</span>
               </div>
             </div>

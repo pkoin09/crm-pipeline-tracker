@@ -26,7 +26,7 @@ class InvoiceService:
         rows = core.list_invoices(status)
         if search:
             term = search.casefold().strip()
-            rows = [row for row in rows if term in f"{row.job_id}-{row.seq} {row.client} {row.memo or ''} {get_job(row.job_id).title}".casefold()]
+            rows = [row for row in rows if term in f"{row.invoice_number} {row.job_id}-{row.seq} {row.client} {row.memo or ''} {get_job(row.job_id).title}".casefold()]
         total = len(rows)
         rows = rows[(page - 1) * page_size:page * page_size]
         return [self.get_invoice(row.job_id, row.seq) for row in rows], total

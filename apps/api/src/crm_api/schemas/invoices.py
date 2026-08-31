@@ -38,6 +38,7 @@ class InvoiceResponse(BaseModel):
 
     job_id: int
     seq: int
+    invoice_number: str
     client: str
     title: str
     doc_date: date

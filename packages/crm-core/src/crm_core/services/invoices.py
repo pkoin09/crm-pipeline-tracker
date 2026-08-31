@@ -16,6 +16,7 @@ from datetime import datetime, date, timedelta
 from decimal import Decimal
 
 from crm_core.config import INVOICE_DUE_DAYS
+from crm_core.invoice_numbers import assign_invoice_number, NUMBER_LOCK
 from crm_core.db import get_db
 from crm_core.models import (
     Invoice,
@@ -36,7 +37,7 @@ def _serialized_write(function):
         # DuckDB file locking covers separate CLI processes. Serialize writes
         # within this API process so concurrent requests cannot reuse a sequence
         # or spend the same outstanding payment balance.
-        with _write_lock:
+        with _write_lock, NUMBER_LOCK:
             return function(*args, **kwargs)
     return wrapped
 
@@ -83,7 +84,7 @@ def create_invoice(
     folder_path = row[0]
 
     seq = conn.execute(
-        "SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices WHERE job_id = ?", [job_id]
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM invoice_numbers WHERE job_id = ?", [job_id]
     ).fetchone()[0]
     doc_date = datetime.now().date()
 
@@ -104,6 +105,7 @@ def create_invoice(
             "INSERT INTO invoices (job_id, seq, doc_date, memo, folder_path) VALUES (?, ?, ?, ?, ?)",
             [job_id, seq, doc_date, memo, folder_path],
         )
+        invoice_number = assign_invoice_number(conn, job_id, seq, doc_date)
         for line, (amt, due) in enumerate(zip(parts, due_dates), start=1):
             conn.execute(
                 "INSERT INTO invoice_schedule (job_id, seq, line, due_date, amount) VALUES (?, ?, ?, ?, ?)",
@@ -112,7 +114,7 @@ def create_invoice(
         _refresh_job_payment_status(conn, job_id, invoiced=True)
         conn.execute(
             "INSERT INTO job_events (id, job_id, kind, notes) VALUES (nextval('seq_event_id'), ?, 'INVOICED', ?)",
-            [job_id, f"Created invoice #{seq}: ${total_amount}"],
+            [job_id, f"Created invoice {invoice_number}: ${total_amount}"],
         )
         conn.execute("COMMIT")
     except Exception:
@@ -189,6 +191,7 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
     return {
         "job_id": job_id,
         "seq": seq,
+        "invoice_number": conn.execute("SELECT number FROM invoice_numbers WHERE job_id=? AND seq=?", [job_id, seq]).fetchone()[0],
         "client": client,
         "title": title,
         "total": str(total),
@@ -287,6 +290,7 @@ def list_invoices(status: str | None = None) -> list[Invoice]:
                 total=total,
                 balance=total - paid,
                 city=city,
+                invoice_number=conn.execute("SELECT number FROM invoice_numbers WHERE job_id=? AND seq=?", [job_id, seq]).fetchone()[0],
             )
         )
     return out
@@ -462,5 +466,5 @@ class InvoiceService:
 
     def render_html(self, invoice: dict, job=None) -> str:
         from crm_core.pdf.invoices import invoice_html
-        keys = ("job_id", "seq", "client", "title", "total", "schedule", "payments", "user", "doc_date", "memo")
+        keys = ("job_id", "seq", "client", "title", "total", "schedule", "payments", "user", "doc_date", "memo", "invoice_number")
         return invoice_html(**{key: invoice[key] for key in keys if key in invoice})

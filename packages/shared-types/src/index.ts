@@ -84,6 +84,7 @@ export interface InvoicePayment {
 }
 
 export interface Invoice {
+  invoice_number: string;
   job_id: number;
   seq: number;
   client: string;

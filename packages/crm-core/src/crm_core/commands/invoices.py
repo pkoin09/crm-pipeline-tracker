@@ -58,7 +58,7 @@ def invoice(
         result["schedule"],
         [],  # no payments yet on creation
         result["folder_path"],
-        user=result["user"], doc_date=result["doc_date"], memo=result["memo"],
+        user=result["user"], doc_date=result["doc_date"], memo=result["memo"], invoice_number=result["invoice_number"],
     )
     # Creation already records the invoice milestone; attach the generated path.
     from crm_core.db import get_db
@@ -72,11 +72,11 @@ def invoice(
         )
     if installments > 1:
         console.print(
-            f"[bold green]✓ Created[/bold green] invoice #{job_id}-{result['seq']} "
+            f"[bold green]✓ Created[/bold green] invoice {result['invoice_number']} "
             f"({installments} installments, {result['total']} total) -> {out}"
         )
     else:
-        console.print(f"[bold green]✓ Created[/bold green] invoice #{job_id}-{result['seq']} ({result['total']}) -> {out}")
+        console.print(f"[bold green]✓ Created[/bold green] invoice {result['invoice_number']} ({result['total']}) -> {out}")
 
 
 def invoices(
@@ -89,7 +89,8 @@ def invoices(
     rows = list_invoices(status)
     table = Table(title="Invoices")
     table.add_column("Job", style="bold")
-    table.add_column("#", style="cyan")
+    table.add_column("Seq", style="cyan")
+    table.add_column("Invoice")
     table.add_column("Client")
     table.add_column("City")
     table.add_column("Total")
@@ -100,6 +101,7 @@ def invoices(
         table.add_row(
             str(i.job_id),
             str(i.seq),
+            i.invoice_number or "",
             i.client,
             i.city or "",
             f"${i.total}" if i.total is not None else "-",
@@ -153,7 +155,7 @@ def pay(
             payload["schedule"],
             payload["payments"],
             payload["folder_path"],
-            user=payload["user"], doc_date=payload["doc_date"], memo=payload["memo"],
+            user=payload["user"], doc_date=payload["doc_date"], memo=payload["memo"], invoice_number=payload["invoice_number"],
         )
         log.info("Re-rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
 
@@ -162,6 +164,6 @@ def pay(
     else:
         # Calm single line for the common partial case (was two lines in v2).
         console.print(
-            f"[green]✓[/green] Paid line {result['line']} of invoice #{job_id}-{seq}: "
+            f"[green]✓[/green] Paid line {result['line']} of invoice {payload['invoice_number']}: "
             f"${result['amount']} (dated {result['paid_date']})."
         )

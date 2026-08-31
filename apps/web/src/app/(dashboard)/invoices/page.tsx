@@ -46,7 +46,7 @@ export default function InvoicesPage() {
   });
 
   const jobsQuery = useQuery({ queryKey: ["jobs", "all"], queryFn: () => allPages<{ id: number; client: string; title: string }>(jobsApi.list) });
-  const pdfMutation = useMutation({ mutationFn: ({ job_id, seq }: Invoice) => downloadDocument(invoicesApi.pdf(job_id, seq), `invoice-${job_id}-${seq}.pdf`) });
+  const pdfMutation = useMutation({ mutationFn: ({ job_id, seq, invoice_number }: Invoice) => downloadDocument(invoicesApi.pdf(job_id, seq), `${invoice_number}.pdf`) });
 
   React.useEffect(() => {
     if (new URLSearchParams(window.location.search).get("new") === "1") setIsCreateDialogOpen(true);
@@ -181,7 +181,7 @@ export default function InvoicesPage() {
                   <TableBody>
                     {invoices.map((invoice: Invoice) => (
                       <TableRow key={`${invoice.job_id}-${invoice.seq}`}>
-                        <TableCell className="font-mono text-sm">#{invoice.job_id}-{invoice.seq}</TableCell>
+                        <TableCell className="font-mono text-sm">{invoice.invoice_number}</TableCell>
                         <TableCell className="font-medium">{invoice.client}</TableCell>
                         <TableCell className="max-w-xs truncate">{invoice.title}</TableCell>
                         <TableCell>
@@ -196,13 +196,17 @@ export default function InvoicesPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Button variant="ghost" size="icon" disabled={pdfMutation.isPending} onClick={() => pdfMutation.mutate(invoice)} aria-label="Download PDF">
-                              <Download className="h-4 w-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" onClick={() => handlePay(invoice)} aria-label="Record payment" disabled={invoice.status === "PAID"}>
-                              <DollarSign className="h-4 w-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" onClick={() => window.open(invoicesApi.preview(invoice.job_id, invoice.seq), "_blank")} aria-label="Preview">
+                            <span title={pdfMutation.isPending ? "Preparing PDF…" : "Download PDF"} className="inline-flex">
+                              <Button variant="ghost" size="icon" disabled={pdfMutation.isPending} onClick={() => pdfMutation.mutate(invoice)} aria-label="Download PDF">
+                                <Download className="h-4 w-4" />
+                              </Button>
+                            </span>
+                            <span title={invoice.status === "PAID" ? "Fully paid" : "Record payment"} className="inline-flex">
+                              <Button variant="ghost" size="icon" onClick={() => handlePay(invoice)} aria-label="Record payment" disabled={invoice.status === "PAID"}>
+                                <DollarSign className="h-4 w-4" />
+                              </Button>
+                            </span>
+                            <Button variant="ghost" size="icon" onClick={() => window.open(invoicesApi.preview(invoice.job_id, invoice.seq), "_blank")} aria-label="Preview PDF" title="Preview PDF">
                               <Eye className="h-4 w-4" />
                             </Button>
                           </div>
@@ -268,7 +272,7 @@ function PaymentForm({ invoice, onSubmit, isLoading, errorMessage, onClose }: { 
       <div className="space-y-2">
         <Label>Invoice</Label>
         <p className="text-sm text-muted-foreground">
-          #{invoice.seq} - {invoice.client} - {invoice.title}
+          {invoice.invoice_number} - {invoice.client} - {invoice.title}
         </p>
         <p className="text-sm font-medium">
           Balance: <span className="text-destructive">{formatCurrency(invoice.balance)}</span>

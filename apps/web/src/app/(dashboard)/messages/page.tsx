@@ -1,0 +1,63 @@
+"use client";
+
+import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { allPages, jobsApi, meetingsApi } from "@/lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+
+interface Message {
+  id: number;
+  job_id: number;
+  meeting_date: string;
+  meeting_time: string;
+  title: string;
+  notes?: string;
+}
+
+export default function MessagesPage() {
+  const [jobId, setJobId] = React.useState("");
+  React.useEffect(() => {
+    setJobId(new URLSearchParams(window.location.search).get("job") || "");
+  }, []);
+  const jobs = useQuery({
+    queryKey: ["jobs", "all"],
+    queryFn: () => allPages<{ id: number; client: string; title: string }>(jobsApi.list),
+  });
+  const messages = useQuery({
+    queryKey: ["messages", jobId],
+    queryFn: () => allPages<Message>((params) => meetingsApi.list({ ...params, job_id: jobId ? Number(jobId) : undefined })),
+  });
+  const ordered = [...(messages.data || [])].sort((a, b) =>
+    (b.meeting_date + b.meeting_time).localeCompare(a.meeting_date + a.meeting_time) || b.id - a.id
+  );
+  return <div className="space-y-6">
+    <div>
+      <h1 className="text-3xl font-bold tracking-tight">Messages</h1>
+      <p className="mt-1 text-muted-foreground">Logged conversations, emails, calls, and meeting notes. This is not a connected email inbox.</p>
+    </div>
+    <div className="space-y-2">
+      <label htmlFor="message-job" className="text-sm font-medium">Job</label>
+      <select id="message-job" value={jobId} onChange={(event) => setJobId(event.target.value)}
+        className="block h-10 w-full max-w-xl rounded-md border border-input bg-background px-3">
+        <option value="">All jobs</option>
+        {jobs.data?.map((job) => <option key={job.id} value={job.id}>#{job.id} — {job.client} — {job.title}</option>)}
+      </select>
+      {jobs.error && <p role="alert">Could not load jobs. <Button variant="link" onClick={() => jobs.refetch()}>Retry</Button></p>}
+    </div>
+    {messages.isLoading ? <p>Loading messages…</p> : messages.error ?
+      <div role="alert">Could not load messages: {messages.error.message} <Button variant="link" onClick={() => messages.refetch()}>Retry</Button></div> :
+      ordered.length === 0 ? <p className="text-muted-foreground">No messages logged{jobId ? " for this job" : ""}. Conversations recorded with the CLI meeting command appear here.</p> :
+      <div className="space-y-4">{ordered.map((message) => {
+        const job = jobs.data?.find((item) => item.id === message.job_id);
+        return <Card key={message.id}>
+          <CardHeader>
+            <CardTitle className="text-lg">{message.title}</CardTitle>
+            <p className="text-sm text-muted-foreground">Job #{message.job_id}{job ? ` — ${job.client} — ${job.title}` : ""}</p>
+            <p className="text-sm text-muted-foreground">{message.meeting_date} at {message.meeting_time.slice(0, 5)}</p>
+          </CardHeader>
+          <CardContent><p className="whitespace-pre-wrap break-words">{message.notes || "No notes recorded."}</p></CardContent>
+        </Card>;
+      })}</div>}
+  </div>;
+}

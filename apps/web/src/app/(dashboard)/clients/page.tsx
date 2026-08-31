@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Label } from "@/components/ui/label";
 import { Plus, Search, Edit, Mail, Phone, MapPin, User, Building2 } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { usersApi } from "@/lib/api";
 import { ClientProfile } from "@/types/clients";
 import { ClientForm } from "@/components/clients/ClientForm";
@@ -25,6 +25,7 @@ export default function ClientsPage() {
 
   const { data: clientsData, isLoading, error, refetch } = useQuery({
     queryKey: ["clients", search, page],
+    placeholderData: keepPreviousData,
     queryFn: () =>
       usersApi.list({
         search: search || undefined,
@@ -66,16 +67,6 @@ export default function ClientsPage() {
     setIsEditDialogOpen(true);
   };
 
-  if (isLoading && page === 1) {
-    return (
-      <div className="space-y-4">
-        <div className="animate-pulse">
-          <div className="h-8 bg-muted rounded w-1/4 mb-4" />
-          <div className="h-48 bg-muted rounded" />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -109,6 +100,7 @@ export default function ClientsPage() {
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              aria-label="Search clients"
               placeholder="Search clients..."
               value={search}
               onChange={(e) => {
@@ -124,7 +116,7 @@ export default function ClientsPage() {
       {/* Clients Table */}
       <Card>
         <CardContent>
-          {error ? (
+          {isLoading ? <p className="py-12 text-center">Loading clients…</p> : error ? (
             <div role="alert" className="py-12 text-center space-y-3">
               <p>Could not load clients: {error.message}</p>
               <Button variant="outline" onClick={() => refetch()}>Retry</Button>

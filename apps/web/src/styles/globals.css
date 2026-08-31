@@ -4,48 +4,88 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --hue: 198;
+    --base-100: 99% 0.05 var(--hue);
+    --base-200: 90% 0.1 var(--hue);
+    --base-300: 80% 0.2 var(--hue);
+    --base-400: 72% 0.25 var(--hue);
+    --base-500: 67% 0.31 var(--hue);
+    --base-600: 50% 0.27 var(--hue);
+    --base-700: 35% 0.25 var(--hue);
+    --base-800: 25% 0.2 var(--hue);
+    --base-900: 13% 0.2 var(--hue);
+    --base-1000: 5% 0.1 var(--hue);
+
+    --primary-200: 90.3% 0.0732 319.62;
+    --primary-300: 83.3% 0.1322 321.43;
+    --primary-700: 51.8% 0.2258 323.95;
+
+    --brand-50: 97.71% 0.0125 236.62;
+    --brand-100: 95.14% 0.025 236.82;
+    --brand-200: 90.14% 0.0555 230.9;
+    --brand-300: 82.76% 0.1013 230.32;
+    --brand-400: 75.35% 0.139 232.66;
+    --brand-500: 68.47% 0.1479 237.32;
+    --brand-600: 58.76% 0.1389 241.97;
+    --brand-700: 50% 0.1193 242.75;
+    --brand-800: 44.34% 0.1 240.79;
+    --brand-900: 39.12% 0.0845 240.88;
+    --brand-ink: var(--brand-700);
+
+    --gray-50: 98.46% 0.0017 247.84;
+    --gray-100: 96.7% 0.0029 264.54;
+    --gray-200: 92.76% 0.0058 264.53;
+    --gray-300: 87.17% 0.0093 258.34;
+    --gray-400: 71.37% 0.0192 261.32;
+    --gray-500: 55.1% 0.0234 264.36;
+    --gray-600: 44.61% 0.0263 256.8;
+    --gray-700: 37.29% 0.0306 259.73;
+    --gray-800: 27.81% 0.0296 256.85;
+    --gray-900: 21.01% 0.0318 264.66;
+
+    --background: var(--base-100);
+    --foreground: var(--base-800);
+    --card: var(--base-100);
+    --card-foreground: var(--base-800);
+    --popover: var(--base-100);
+    --popover-foreground: var(--base-800);
+    --primary: var(--primary-700);
+    --primary-foreground: var(--base-100);
+    --secondary: var(--base-200);
+    --secondary-foreground: var(--base-800);
+    --muted: var(--base-200);
+    --muted-foreground: var(--gray-600);
+    --accent: var(--base-200);
+    --accent-foreground: var(--base-800);
+    --destructive: 55% 0.22 27;
+    --destructive-foreground: var(--base-100);
+    --border: var(--base-300);
+    --input: var(--base-300);
+    --ring: var(--primary-700);
     --radius: 0.5rem;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    --background: var(--base-800);
+    --foreground: var(--base-100);
+    --card: var(--base-800);
+    --card-foreground: var(--base-100);
+    --popover: var(--base-800);
+    --popover-foreground: var(--base-100);
+    --primary: var(--primary-300);
+    --primary-foreground: var(--base-900);
+    --secondary: var(--base-700);
+    --secondary-foreground: var(--base-100);
+    --muted: var(--base-700);
+    --muted-foreground: var(--gray-300);
+    --accent: var(--base-700);
+    --accent-foreground: var(--base-100);
+    --destructive: 72% 0.18 25;
+    --destructive-foreground: var(--base-900);
+    --border: var(--base-700);
+    --input: var(--base-700);
+    --ring: var(--primary-300);
+    --brand-ink: var(--brand-400);
   }
 }
 

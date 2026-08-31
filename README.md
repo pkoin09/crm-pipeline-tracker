@@ -1,6 +1,6 @@
 # CRM Pipeline Tracker 🗂️
 
-CRM is a private, local-first CLI that keeps a freelance pipeline honest — from the first application through proposals, contracts, invoices, and getting paid. I built it because a spreadsheet doesn't remind you to follow up, and a SaaS CRM won't run offline on a laptop with no network. It's built on **DuckDB** for the single-file database, **Typer** + **Rich** for the console UX, and **fpdf2** to generate the proposal/contract/invoice PDFs. Everything lives in one project folder — nothing syncs anywhere, and no credentials ever leave your machine.
+CRM is a private, local-first web app and CLI that keeps a freelance pipeline honest — from the first application through proposals, contracts, invoices, and getting paid. I built it because a spreadsheet doesn't remind you to follow up, and a SaaS CRM won't run offline on a laptop with no network. It's built on **DuckDB** for the single-file database, **Next.js** + **FastAPI** for the web app, **Typer** + **Rich** for the console, **fpdf2** for proposal/contract PDFs, and **WeasyPrint** for invoice PDFs. Everything lives in one project folder — nothing syncs anywhere, and no credentials ever leave your machine.
 
 - The short version of how it works, one document flow:
   - every job is a numbered folder on disk plus a row in DuckDB (`add` creates both); proposals, contracts, and invoices drop in as PDFs in that folder.
@@ -12,20 +12,26 @@ Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine un
 
 ## Contents
 
-1. [Core Philosophy: Your Computer Is the Source of Truth](#core-philosophy-your-computer-is-the-source-of-truth)
-2. [Key Features](#key-features)
-3. [System Architecture](#system-architecture)
-4. [Getting Started](#getting-started)
-5. [Job Status Flow](#job-status-flow)
-6. [Usage](#usage)
-   i. Add a job
-   ii. Move a job through the flow
-   iii. Invoices: documents, schedules, and a payments ledger
-   iv. Record a payment
-   v. The timeline view
-   vi. Meetings
-   vii. Client profiles
-7. [Deferred — built storage, no UI yet](#deferred--built-storage-no-ui-yet)
+- [CRM Pipeline Tracker 🗂️](#crm-pipeline-tracker-️)
+  - [Contents](#contents)
+  - [Core Philosophy: Your Computer Is the Source of Truth](#core-philosophy-your-computer-is-the-source-of-truth)
+  - [Key Features](#key-features)
+  - [System Architecture](#system-architecture)
+  - [Getting Started](#getting-started)
+    - [Web document flow](#web-document-flow)
+    - [Invoice numbers](#invoice-numbers)
+    - [Styling and logo](#styling-and-logo)
+    - [Verification](#verification)
+  - [Job Status Flow](#job-status-flow)
+  - [Usage](#usage)
+    - [i. Add a job](#i-add-a-job)
+    - [ii. Move a job through the flow](#ii-move-a-job-through-the-flow)
+    - [iii. Invoices: documents, schedules, and a payments ledger](#iii-invoices-documents-schedules-and-a-payments-ledger)
+    - [iv. Record a payment](#iv-record-a-payment)
+    - [v. The timeline view](#v-the-timeline-view)
+    - [vi. Meetings](#vi-meetings)
+    - [vii. Client profiles](#vii-client-profiles)
+  - [Deferred — built storage, no UI yet](#deferred--built-storage-no-ui-yet)
 
 ---
 
@@ -62,29 +68,25 @@ The only thing that ever leaves the folder is whatever you attach to an email yo
 
 ## System Architecture
 
-```
-├── data/                    # runtime data (gitignored)
-│   └── crm.db               # DuckDB database (jobs + invoices + events)
-├── jobs/                    # auto-created per-job folders (gitignored)
-│   └── 001_acme/
-│       ├── info.json        # raw JSON capture of the job
-│       ├── proposal.pdf
-│       ├── contract.pdf
-│       └── invoice_1.pdf
-├── logs/                    # log output (gitignored)
-│   └── crm.log
-├── tests/                   # pytest suite (conftest auto-isolates each test)
-├── pyproject.toml
-└── src/crm/
-    ├── __main__.py          # enables `python -m crm`
-    ├── cli.py               # Typer app + command wiring
-    ├── config.py            # paths, constants (SCHEMA_VERSION, INVOICE_DUE_DAYS)
-    ├── db.py                # get_db() + SCHEMA_SQL + migration guard
-    ├── models.py            # Job/Invoice/User dataclasses + status enums
-    ├── utils.py             # clean_amount, parse_date, split_amount, spread_due_dates
-    ├── commands/            # thin Typer wrappers (jobs, invoices, show, meeting, user)
-    ├── services/            # business logic (jobs, invoices, events, meetings, users)
-    └── pdf/                 # PDF builders (base, contracts, invoices, proposals)
+```md
+├── apps/
+│ ├── web/ # Next.js dashboard, clients, jobs, invoices, analytics
+│ ├── api/ # FastAPI routes + API tests
+│ └── cli/ # CLI launcher using the shared core
+├── packages/
+│ ├── crm-core/src/crm_core/
+│ │ ├── cli.py # Typer command wiring
+│ │ ├── config.py # shared runtime paths and settings
+│ │ ├── db.py # DuckDB connection + schema guard
+│ │ ├── services/ # shared business logic
+│ │ └── pdf/ # PDF builders + bundled logo asset
+│ └── shared-types/ # shared API types
+├── data/crm.db # the single runtime database (gitignored)
+├── jobs/001_acme/ # job capture and PDFs (gitignored)
+├── logs/crm.log # local logs (gitignored)
+├── tests/ # core/CLI pytest tests with isolated temporary state
+├── package.json # web/API development commands
+└── pyproject.toml # root CLI installation
 ```
 
 ---
@@ -92,14 +94,21 @@ The only thing that ever leaves the folder is whatever you attach to an email yo
 ## Getting Started
 
 ```bash
-uv sync                       # install the package + dependencies into .venv
+# Requires Python 3.12+, uv, Node.js 20+, and pnpm 9.
+uv sync
+pnpm install
+(cd apps/api && uv sync)
 
-# Run via the `crm` console script:
+# Start both the web app and API:
+pnpm dev
+
+# Or use the CLI from the repository root:
 uv run crm --help
-
-# ...or as a module:
-uv run python -m crm_core --help
+uv run crm ls
 ```
+
+Open [the web app](http://localhost:3000) or [API documentation](http://localhost:8000/docs).
+The app is intended for local use, without authentication; do not expose it publicly.
 
 The CLI and API share **one database: `data/crm.db` at this repository root**.
 The path does not depend on which app directory you launch from. All launchers
@@ -131,6 +140,69 @@ Download use the current ledger; Download also replaces `invoice_<seq>.pdf` in
 the job folder. The CLI generates the file immediately. A PDF failure therefore
 does not make a successful web invoice/payment appear to have failed.
 
+### Search, pipeline, and messages
+
+Client search matches name, email, city, or client ID (including `#ID`). Input stays
+focused while results refresh. The web refreshes data when focused and every
+15 seconds while visible so CLI changes appear without a five-minute cache delay.
+
+Pipeline shares the same job list as invoice creation. Drag jobs through allowed
+stages, including Accepted → Active. Invoiced/Paid still require actual invoices
+and payments; dragging does not create those records.
+
+Messages shows existing conversation/meeting notes from the shared database,
+newest first, with an all-jobs or per-job filter. Open it from the sidebar or a
+job's Messages link. It is a view of logged conversations, not email sync or a
+message-sending integration. Use `crm meeting add` to record conversations.
+
+### Invoice numbers
+
+Invoices use permanent public numbers such as `INV-260831-001`: issue date
+(`YYMMDD`) followed by a daily sequence shared across all jobs. Numbers are assigned
+once, stay unchanged after payments, and are not reused after deletion. Installment
+numbers belong to the payment schedule, not the invoice number.
+
+Existing invoices are numbered automatically from their stored issue dates on the
+next database connection. This adds a numbering table inside the same `data/crm.db`;
+it does not reset the database or change invoice/payment keys. CLI payment commands
+still take the job ID and internal sequence shown by `crm invoices`. Downloaded
+files use the public number; existing per-job `invoice_<seq>.pdf` storage paths stay
+unchanged. Regenerate saved PDFs to update their headings.
+
+### Styling and logo
+
+The web app uses the portfolio palette in light and dark themes, with the existing
+font retained. The sidebar supports desktop collapse and a mobile drawer.
+
+The same portfolio vector logo appears in the sidebar and generated invoices,
+proposals, and contracts. The web component is
+`apps/web/src/components/layout/logo.tsx`; PDF generators share
+`packages/crm-core/src/crm_core/pdf/assets/logo.svg`, included in the Python package.
+Neither needs access to the portfolio checkout. Existing saved PDFs keep their old
+appearance until regenerated; invoice Preview/Download uses the current template.
+
+### Verification
+
+Run these from the repository root:
+
+```bash
+uv run pytest tests -q
+(cd apps/api && uv run pytest tests -q)
+pnpm --dir apps/web typecheck
+pnpm --dir apps/web test
+```
+
+Python tests use temporary state directories, never the runtime `data/crm.db`.
+The automated suite does not replace a browser review. For a manual check:
+
+1. Create two same-named clients with different emails; verify duplicate emails
+   (including case/whitespace variants) are rejected.
+2. Select the intended client when creating a job; generate its proposal and contract.
+3. Create an installment invoice, preview/download it, record a partial payment,
+   then settle the balance. Check the totals and job status.
+4. Check the logo in all three PDF types, both themes, sidebar collapse, and the
+   mobile drawer. Review narrow-screen tables, charts, and dialogs.
+
 ---
 
 ## Job Status Flow
@@ -139,7 +211,7 @@ does not make a successful web invoice/payment appear to have failed.
 APPLIED → PROPOSED → ACCEPTED → COMPLETED → INVOICED → PAID   (or DENIED)
 ```
 
-PAID is special: it's _derived_ from the payments ledger, not set by hand. When the ledger covers an invoice's schedule total, the job auto-advances to PAID and stamps `paid_date`. Custom values (e.g. `PRO_BONO`) are accepted by `crm status` for the manual middle steps.
+PAID is special: it's _derived_ from the payments ledger, not set by hand. A job advances to PAID and gets a `paid_date` only when payments cover all its invoice documents. A new unpaid invoice or a refund returns it to INVOICED. Custom values (e.g. `PRO_BONO`) are accepted by `crm status` for the manual middle steps.
 
 ---
 
@@ -161,8 +233,9 @@ uv run crm ls APPLIED          # filter by status
 ```bash
 uv run crm status 1 PROPOSED
 uv run crm status 1 ACCEPTED
-uv run crm contract 1   # creates contract PDF, marks ACCEPTED
-uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
+uv run crm proposal 1   # generates PDF; advances APPLIED to PROPOSED
+uv run crm contract 1   # generates PDF; advances early stages to ACCEPTED
+# Regeneration preserves later lifecycle stages.
 ```
 
 > **Proposal notes sideload.** A proposal can carry job-specific context: drop a
@@ -176,7 +249,7 @@ uv run crm proposal 1   # creates proposal PDF, marks PROPOSED
 An invoice is a single **document** (e.g. job 1's billing `#1`). It has two sides, each in its own table:
 
 - `invoice_schedule` — what the client owes: one row per due milestone (installment 1 due 8/29, installment 2 due 9/29, …). Full payment is just a schedule with one row.
-- `invoice_payments` — the **ledger** of what's been received: one row per payment, optionally linked to a schedule line. Refunds are negative rows; overpayments leave a balance sitting on the job.
+- `invoice_payments` — the **ledger** of what's been received: one row per payment, optionally linked to a schedule line. Refunds are negative rows; overpayments and refunds beyond the amount paid are rejected.
 
 The invoice **status is never stored** — it's derived from those two tables:
 
@@ -187,7 +260,7 @@ The invoice **status is never stored** — it's derived from those two tables:
 | `OVERDUE` | a schedule line is past its due date and its ledger is short         |
 | `PAID`    | the ledger covers the schedule total                                 |
 
-This removes the "got paid but forgot to flip the status" failure mode — there is nothing to remember. The invoice PDF is regenerated on each payment as a **living document** (schedule / paid-so-far / balance), so the client sees the balance come down over the installment plan.
+This removes the "got paid but forgot to flip the status" failure mode — there is nothing to remember. The CLI regenerates the invoice PDF on payment; the web renders it on Preview or Download as a **living document** (schedule / paid-so-far / balance), so the client sees the balance come down over the installment plan.
 
 ```bash
 # Issue an invoice (writes invoice_<seq>.pdf + records it)
@@ -213,7 +286,7 @@ uv run crm pay 1 1 --line 2         # pay a specific scheduled line
 uv run crm pay 1 1 --amount 600     # a partial payment (balance stays open)
 uv run crm pay 1 1 --date 8/15/24   # backdate the payment
 
-# When the ledger covers the schedule total, the job auto-advances to PAID.
+# When payments cover all the job's invoices, the job auto-advances to PAID.
 ```
 
 ### v. The timeline view
@@ -237,7 +310,7 @@ uv run crm meeting ls 1
 ```bash
 # Add a job with a city to disambiguate same-named clients
 uv run crm add "Jane Doe" "Bathroom Remodel" --city "San Jose"
-uv run crm add "Jane Doe" "Kitchen Update" --city "San Francisco"
+uv run crm add "Jane Doe" "Kitchen Update" --city "San Francisco" --new-client
 
 # List all clients
 uv run crm user ls
@@ -247,7 +320,11 @@ uv run crm user edit 1 --address "101 S Market St" --email "jane@sj.example" --p
 uv run crm user edit 1                          # view-only: prints the full profile
 ```
 
-Client profiles are created automatically when you `crm add` a job — no extra step. The address, city, state, and postal code are used by the invoice PDF's To: block, so filling in `crm user edit` once means every future invoice renders correctly.
+The first `crm add` for an unfamiliar name creates a client profile. If the name
+already exists (ignoring case and surrounding spaces), the command stops without
+creating a job. Repeat with `--client-id ID` to choose an existing profile, or
+`--new-client` to create a separate person. A shared name, city, or URL is not proof
+of identity; the CLI will not silently reuse a profile. The address, city, state, and postal code are used by the invoice PDF's To: block, so filling in `crm user edit` once means every future invoice renders correctly.
 
 ---
 

@@ -7,6 +7,7 @@ import time
 import duckdb
 
 import crm_core.config as cfg
+from crm_core.invoice_numbers import NUMBER_LOCK, ensure_invoice_numbers
 
 log = logging.getLogger(__name__)
 
@@ -212,7 +213,9 @@ def get_db() -> duckdb.DuckDBPyConnection:
     while True:
         try:
             conn = duckdb.connect(str(db_path))
-            conn = _migrate_if_needed(conn)
+            with NUMBER_LOCK:
+                conn = _migrate_if_needed(conn)
+                ensure_invoice_numbers(conn)
             log.debug("Connected to database at %s", db_path)
             return conn
         except duckdb.IOException as exc:

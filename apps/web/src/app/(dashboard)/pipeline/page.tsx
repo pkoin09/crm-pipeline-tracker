@@ -115,7 +115,7 @@ function Column({ status, jobs, title }: { status: JobStatus; jobs: Job[]; title
             </span>
           </div>
           <div
-            className="flex-1 overflow-y-auto p-2 space-y-2"
+            className="flex-1 p-2 space-y-2"
             style={{ minHeight: "200px" }}
           >
             {jobs.map((job, index) => (
@@ -136,10 +136,10 @@ export default function PipelinePage() {
 
   const { data: jobsData, isLoading, error } = useQuery({
     queryKey: ["jobs", "all"],
-    queryFn: () => allPages<Job>(jobsApi.list).then((items) => ({ items })),
+    queryFn: () => allPages<Job>(jobsApi.list),
   });
 
-  const allJobs = jobsData?.items || [];
+  const allJobs = jobsData || [];
 
   // Filter jobs
   const filteredJobs = allJobs.filter((job: Job) => {
@@ -175,8 +175,7 @@ export default function PipelinePage() {
 
     if (!destination) return;
     if (
-      destination.droppableId === source.droppableId &&
-      destination.index === source.index
+      destination.droppableId === source.droppableId
     ) return;
 
     const newStatus = destination.droppableId as JobStatus;
@@ -184,7 +183,7 @@ export default function PipelinePage() {
 
     // Validate transition
     const allowed = ALLOWED_TRANSITIONS[currentStatus];
-    if (allowed && allowed.size > 0 && !allowed.has(newStatus)) {
+    if (!allowed?.has(newStatus)) {
       alert(`Cannot move from ${STATUS_LABELS[currentStatus]} to ${STATUS_LABELS[newStatus]}`);
       return;
     }

@@ -62,9 +62,7 @@ def test_paid_via_invoice_then_payment_is_fully_paid():
     j = _make_job()
     update_job_status(j, JobStatus.PROPOSED.value)
     update_job_status(j, JobStatus.ACCEPTED.value)
-    create_invoice(j, "$1,200")  # doc seq 1 -> job advanced to INVOICED by the caller;
-    # simulate the command's INVOICED event with a doc path (the command does this).
-    update_job_status(j, JobStatus.INVOICED.value, doc_path="jobs/001/invoice_1.pdf")
+    create_invoice(j, "$1,200")  # creation now owns the single INVOICED event
     record_payment(j, 1)  # pays the (single) schedule line in full -> PAID derived
     assert get_job(j).status == JobStatus.PAID.value
     kinds = [e[1] for e in list_events(j)]

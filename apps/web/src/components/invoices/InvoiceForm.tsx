@@ -16,7 +16,7 @@ const invoiceSchema = z.object({
   installments: z.coerce.number().min(1).max(12).default(1),
   every: z.enum(["month", "week", "days"]).default("month"),
   first_due: z.string().optional(),
-  anchor_day: z.coerce.number().min(1).max(31).optional(),
+  anchor_day: z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().int().min(1).max(31).optional()),
   memo: z.string().optional(),
 });
 
@@ -26,10 +26,11 @@ interface InvoiceFormProps {
   jobs: Array<{ id: number; client: string; title: string }>;
   onSubmit: (data: InvoiceFormData) => void;
   isLoading?: boolean;
+  errorMessage?: string;
   onClose: () => void;
 }
 
-export function InvoiceForm({ jobs, onSubmit, isLoading, onClose }: InvoiceFormProps) {
+export function InvoiceForm({ jobs, onSubmit, isLoading, errorMessage, onClose }: InvoiceFormProps) {
   const form = useForm<InvoiceFormData>({
     resolver: zodResolver(invoiceSchema),
     defaultValues: {
@@ -63,13 +64,13 @@ export function InvoiceForm({ jobs, onSubmit, isLoading, onClose }: InvoiceFormP
           value={String(form.watch("job_id") || "")}
           onValueChange={(value) => form.setValue("job_id", parseInt(value))}
         >
-          <SelectTrigger>
+          <SelectTrigger id="job_id">
             <SelectValue placeholder="Select a job" />
           </SelectTrigger>
           <SelectContent>
             {jobs.map((job) => (
               <SelectItem key={job.id} value={String(job.id)}>
-                {job.client} — {job.title}
+                #{job.id} · {job.client} — {job.title}
               </SelectItem>
             ))}
           </SelectContent>
@@ -95,7 +96,7 @@ export function InvoiceForm({ jobs, onSubmit, isLoading, onClose }: InvoiceFormP
         <div className="space-y-2">
           <Label htmlFor="installments">Installments</Label>
           <Select value={String(form.watch("installments"))} onValueChange={(v) => form.setValue("installments", parseInt(v))}>
-            <SelectTrigger>
+            <SelectTrigger id="installments">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -108,13 +109,13 @@ export function InvoiceForm({ jobs, onSubmit, isLoading, onClose }: InvoiceFormP
         <div className="space-y-2">
           <Label htmlFor="every">Frequency</Label>
           <Select value={form.watch("every")} onValueChange={(v) => form.setValue("every", v as any)}>
-            <SelectTrigger>
+            <SelectTrigger id="every">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="month">Monthly</SelectItem>
               <SelectItem value="week">Weekly</SelectItem>
-              <SelectItem value="days">Every N days</SelectItem>
+              <SelectItem value="days">Daily</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -158,11 +159,13 @@ export function InvoiceForm({ jobs, onSubmit, isLoading, onClose }: InvoiceFormP
         </div>
       )}
 
+      {jobs.length === 0 && !isLoading && <p>Create a job on the <a className="underline" href="/jobs">Jobs page</a> first.</p>}
+      {errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
           Cancel
         </Button>
-        <Button type="submit" disabled={isLoading}>
+        <Button type="submit" disabled={isLoading || jobs.length === 0}>
           {isLoading ? "Creating..." : "Create Invoice"}
         </Button>
       </DialogFooter>

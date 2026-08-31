@@ -23,10 +23,11 @@ def add(
         "-c",
         help="Client city — disambiguates same-named clients (two 'Jane Doe' users).",
     ),
+    client_id: int = typer.Option(None, "--client-id", help="Existing client ID; overrides name matching."),
 ) -> None:
     """Log a new job application and create its local folder."""
     log.debug("add: client=%r title=%r city=%r", client, title, city)
-    job_id, folder = add_job(client, title, url, pay, city=city)
+    job_id, folder = add_job(client, title, url, pay, city=city, user_id=client_id)
     console.print(
         f"[bold green]✓ Logged Job #{job_id}:[/bold green] {title} for {client}"
     )

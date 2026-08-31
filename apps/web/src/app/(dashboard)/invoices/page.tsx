@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Plus, Search, Download, Eye, DollarSign, AlertTriangle, CheckCircle } from "lucide-react";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { invoicesApi, jobsApi } from "@/lib/api";
+import { invoicesApi, jobsApi, allPages, downloadDocument } from "@/lib/api";
 import { Invoice, InvoiceStatus } from "@/types/invoices";
 import { InvoiceForm } from "@/components/invoices/InvoiceForm";
 
@@ -32,23 +32,24 @@ export default function InvoicesPage() {
   const [page, setPage] = useState(1);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-  const [jobsList, setJobsList] = useState<Array<{ id: number; client: string; title: string }>>([]);
 
-  const { data: invoicesData, isLoading, error } = useQuery({
+
+  const { data: invoicesData, isLoading, error, refetch } = useQuery({
     queryKey: ["invoices", search, statusFilter, page],
     queryFn: () =>
       invoicesApi.list({
+        search: search || undefined,
         status: statusFilter !== "all" ? statusFilter : undefined,
         page,
         page_size: 20,
       }),
   });
 
-  // Fetch jobs for invoice creation
+  const jobsQuery = useQuery({ queryKey: ["jobs", "all"], queryFn: () => allPages<{ id: number; client: string; title: string }>(jobsApi.list) });
+  const pdfMutation = useMutation({ mutationFn: ({ job_id, seq }: Invoice) => downloadDocument(invoicesApi.pdf(job_id, seq), `invoice-${job_id}-${seq}.pdf`) });
+
   React.useEffect(() => {
-    jobsApi.list({ page_size: 500 }).then((data) => {
-      setJobsList(data.items.map((j: { id: number; client: string; title: string }) => ({ id: j.id, client: j.client, title: j.title })));
-    });
+    if (new URLSearchParams(window.location.search).get("new") === "1") setIsCreateDialogOpen(true);
   }, []);
 
   const createMutation = useMutation({
@@ -75,6 +76,7 @@ export default function InvoicesPage() {
   const total = invoicesData?.total || 0;
 
   const handlePay = (invoice: Invoice) => {
+    payMutation.reset();
     setSelectedInvoice(invoice);
   };
 
@@ -97,7 +99,7 @@ export default function InvoicesPage() {
           <h1 className="text-3xl font-bold tracking-tight">Invoices</h1>
           <p className="text-muted-foreground mt-1">Manage invoices and payments</p>
         </div>
-        <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+        <Dialog open={isCreateDialogOpen} onOpenChange={(open) => { createMutation.reset(); setIsCreateDialogOpen(open); }}>
           <DialogTrigger asChild>
             <Button><Plus className="h-4 w-4 mr-2" />New Invoice</Button>
           </DialogTrigger>
@@ -105,10 +107,12 @@ export default function InvoicesPage() {
             <DialogHeader>
               <DialogTitle>Create New Invoice</DialogTitle>
             </DialogHeader>
+            {jobsQuery.error && <Button variant="link" onClick={() => jobsQuery.refetch()}>Retry loading jobs</Button>}
             <InvoiceForm
-              jobs={jobsList}
+              jobs={jobsQuery.data || []}
               onSubmit={(data) => createMutation.mutate({ jobId: data.job_id, data })}
-              isLoading={createMutation.isPending}
+              isLoading={createMutation.isPending || jobsQuery.isLoading}
+              errorMessage={createMutation.error?.message || jobsQuery.error?.message}
               onClose={() => setIsCreateDialogOpen(false)}
             />
           </DialogContent>
@@ -131,7 +135,7 @@ export default function InvoicesPage() {
                 className="pl-10"
               />
             </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter as any}>
+            <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value as InvoiceStatus | "all"); setPage(1); }}>
               <SelectTrigger className="w-[200px]">
                 <SelectValue placeholder="Filter by status" />
               </SelectTrigger>
@@ -147,14 +151,15 @@ export default function InvoicesPage() {
         </CardContent>
       </Card>
 
+      {pdfMutation.error && <p role="alert" className="text-destructive">{pdfMutation.error.message}</p>}
       {/* Invoices Table */}
       <Card>
         <CardContent>
-          {invoices.length === 0 ? (
+          {error ? <p role="alert" className="py-6 text-destructive">Could not load invoices: {error.message} <Button variant="link" onClick={() => refetch()}>Retry</Button></p> : invoices.length === 0 ? (
             <div className="py-12 text-center">
               <p className="text-muted-foreground">No invoices found</p>
-              <Button variant="link" asChild className="mt-2">
-                <a href="/invoices/new">Create your first invoice</a>
+              <Button variant="link" className="mt-2" onClick={() => { createMutation.reset(); setIsCreateDialogOpen(true); }}>
+                Create your first invoice
               </Button>
             </div>
           ) : (
@@ -176,7 +181,7 @@ export default function InvoicesPage() {
                   <TableBody>
                     {invoices.map((invoice: Invoice) => (
                       <TableRow key={`${invoice.job_id}-${invoice.seq}`}>
-                        <TableCell className="font-mono text-sm">#{invoice.seq}</TableCell>
+                        <TableCell className="font-mono text-sm">#{invoice.job_id}-{invoice.seq}</TableCell>
                         <TableCell className="font-medium">{invoice.client}</TableCell>
                         <TableCell className="max-w-xs truncate">{invoice.title}</TableCell>
                         <TableCell>
@@ -191,7 +196,7 @@ export default function InvoicesPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Button variant="ghost" size="icon" onClick={() => window.open(invoicesApi.pdf(invoice.job_id, invoice.seq), "_blank")} aria-label="Download PDF">
+                            <Button variant="ghost" size="icon" disabled={pdfMutation.isPending} onClick={() => pdfMutation.mutate(invoice)} aria-label="Download PDF">
                               <Download className="h-4 w-4" />
                             </Button>
                             <Button variant="ghost" size="icon" onClick={() => handlePay(invoice)} aria-label="Record payment" disabled={invoice.status === "PAID"}>
@@ -240,6 +245,7 @@ export default function InvoicesPage() {
               invoice={selectedInvoice}
               onSubmit={(data) => payMutation.mutate({ jobId: selectedInvoice.job_id, seq: selectedInvoice.seq, data })}
               isLoading={payMutation.isPending}
+              errorMessage={payMutation.error?.message}
               onClose={() => setSelectedInvoice(null)}
             />
           )}
@@ -249,13 +255,13 @@ export default function InvoicesPage() {
   );
 }
 
-function PaymentForm({ invoice, onSubmit, isLoading, onClose }: { invoice: Invoice; onSubmit: (data: any) => void; isLoading?: boolean; onClose: () => void }) {
+function PaymentForm({ invoice, onSubmit, isLoading, errorMessage, onClose }: { invoice: Invoice; onSubmit: (data: any) => void; isLoading?: boolean; errorMessage?: string; onClose: () => void }) {
   const [amount, setAmount] = React.useState("");
   const [paidDate, setPaidDate] = React.useState(new Date().toISOString().split("T")[0]);
   const [notes, setNotes] = React.useState("");
-  const [line, setLine] = React.useState("");
+  const [line, setLine] = React.useState("auto");
 
-  const unpaidLines = invoice.schedule.filter((l) => !invoice.payments.some((p) => p.line === l.line));
+  const unpaidLines = invoice.schedule.filter((l) => invoice.payments.filter((p) => p.line === l.line).reduce((sum, p) => sum + Number(p.amount), 0) < Number(l.amount));
 
   return (
     <div className="space-y-4">
@@ -269,15 +275,15 @@ function PaymentForm({ invoice, onSubmit, isLoading, onClose }: { invoice: Invoi
         </p>
       </div>
 
-      {unpaidLines.length > 1 && (
+      {unpaidLines.length > 0 && (
         <div className="space-y-2">
           <Label htmlFor="line">Installment (optional)</Label>
           <Select value={line} onValueChange={setLine}>
-            <SelectTrigger>
+            <SelectTrigger id="line">
               <SelectValue placeholder="Select installment" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">All / Auto-apply</SelectItem>
+              <SelectItem value="auto">All / Auto-apply</SelectItem>
               {unpaidLines.map((l) => (
                 <SelectItem key={l.line} value={String(l.line)}>
                   Installment {l.line} - {formatCurrency(l.amount)} due {formatDate(l.due_date)}
@@ -319,11 +325,12 @@ function PaymentForm({ invoice, onSubmit, isLoading, onClose }: { invoice: Invoi
         />
       </div>
 
+      {errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
           Cancel
         </Button>
-        <Button onClick={() => onSubmit({ amount, paid_date: paidDate, notes, line: line ? parseInt(line) : undefined })} disabled={isLoading || !amount}>
+        <Button onClick={() => onSubmit({ amount, paid_date: paidDate, notes, line: line !== "auto" ? parseInt(line) : undefined })} disabled={isLoading || !amount}>
           {isLoading ? "Recording..." : "Record Payment"}
         </Button>
       </DialogFooter>

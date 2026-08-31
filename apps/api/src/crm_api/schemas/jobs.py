@@ -16,10 +16,14 @@ class JobBase(BaseModel):
 
 
 class JobCreate(JobBase):
-    pass
+    model_config = ConfigDict(extra="forbid")
+    client: str = ""
+    user_id: Optional[int] = Field(default=None, gt=0)
 
 
 class JobUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: Optional[int] = Field(default=None, gt=0)
     client: Optional[str] = Field(default=None, min_length=1)
     title: Optional[str] = Field(default=None, min_length=1)
     url: Optional[str] = None

@@ -7,7 +7,6 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from crm_core.models import JobStatus
 from crm_core.services.invoices import (
     create_invoice,
     get_payments,
@@ -17,7 +16,6 @@ from crm_core.services.invoices import (
     list_invoices,
     record_payment,
 )
-from crm_core.services.jobs import update_job_status
 from crm_core.utils import parse_date
 
 console = Console()
@@ -60,14 +58,15 @@ def invoice(
         result["schedule"],
         [],  # no payments yet on creation
         result["folder_path"],
-        user=result["user"],
+        user=result["user"], doc_date=result["doc_date"], memo=result["memo"],
     )
-    update_job_status(job_id, JobStatus.INVOICED.value, doc_path=out)
+    # Creation already records the invoice milestone; attach the generated path.
+    from crm_core.db import get_db
+    get_db().execute("UPDATE job_events SET doc_path=? WHERE id=(SELECT MAX(id) FROM job_events WHERE job_id=? AND kind='INVOICED')", [out, job_id])
     # A $0 (pro-bono) invoice is satisfied at creation — advance to PAID right away
     # so the job isn't stranded at INVOICED with a `crm pay` step that has nothing
     # to pay (see TODO.md / invoice-ledger memo).
     if job_is_fully_paid(job_id):
-        update_job_status(job_id, JobStatus.PAID.value)
         console.print(
             f"[bold green]✓ Job #{job_id} fully satisfied ($0.00 balance) -> status PAID.[/bold green]"
         )
@@ -154,7 +153,7 @@ def pay(
             payload["schedule"],
             payload["payments"],
             payload["folder_path"],
-            user=payload["user"],
+            user=payload["user"], doc_date=payload["doc_date"], memo=payload["memo"],
         )
         log.info("Re-rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
 

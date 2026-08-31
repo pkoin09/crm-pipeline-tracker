@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 2
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.13'",
@@ -200,7 +200,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "crm-core", path = "packages/crm-core/dist/crm_core-0.2.0-py3-none-any.whl" }]
+requires-dist = [{ name = "crm-core", editable = "packages/crm-core" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -219,7 +219,7 @@ dev = [
 [[package]]
 name = "crm-core"
 version = "0.2.0"
-source = { path = "packages/crm-core/dist/crm_core-0.2.0-py3-none-any.whl" }
+source = { editable = "packages/crm-core" }
 dependencies = [
     { name = "duckdb" },
     { name = "fpdf2" },
@@ -228,9 +228,6 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "python-dateutil" },
     { name = "weasyprint" },
-]
-wheels = [
-    { filename = "crm_core-0.2.0-py3-none-any.whl", hash = "sha256:1c14896c787d8570a057d9ef4a9249a89f6a98b11da91b008ed5dc742ba1e9b4" },
 ]
 
 [package.metadata]

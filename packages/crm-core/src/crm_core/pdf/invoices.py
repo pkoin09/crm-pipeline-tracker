@@ -17,6 +17,8 @@ use for proposals/contracts (see ``pdf/contracts.py``, ``pdf/proposals.py``).
 import html
 import logging
 from pathlib import Path
+from decimal import Decimal
+from crm_core.invoice_ledger import line_coverage
 
 import crm_core.config as cfg
 from weasyprint import HTML
@@ -59,6 +61,8 @@ def invoice_html(
     schedule: list[dict],
     payments: list[tuple],
     user: dict | None = None,
+    doc_date: str | None = None,
+    memo: str | None = None,
 ) -> str:
     """Build the self-contained invoice HTML (head + body) from schedule + ledger.
 
@@ -72,20 +76,18 @@ def invoice_html(
     the To: block renders a full address instead of just the name.
     """
     # Per-line coverage so we can show the balance remaining per schedule line.
-    coverage: dict[int, float] = {}
-    for _pid, pline, pamt, _pdate, _pnotes in payments:
-        if pline is not None:
-            coverage[pline] = coverage.get(pline, 0.0) + float(pamt)
+    coverage = line_coverage([(row["line"], row["amount"]) for row in schedule],
+                             [(p[1], p[2]) for p in payments])
 
     def _money(v) -> str:
-        return f"${float(v):.2f}"
+        return f"${Decimal(str(v)):.2f}"
 
     rows_html: list[str] = []
     for row in schedule:
         ln = row["line"]
         due = row["due_date"]
-        amt = float(row["amount"])
-        paid = coverage.get(ln, 0.0)
+        amt = Decimal(str(row["amount"]))
+        paid = coverage.get(ln, Decimal("0"))
         bal = amt - paid
         rows_html.append(
             "<tr>"
@@ -96,13 +98,13 @@ def invoice_html(
             f"<td class='num bal'>{_money(bal)}</td>"
             "</tr>"
         )
-    total_paid = sum(float(p[2]) for p in payments)
+    total_paid = sum((Decimal(str(p[2])) for p in payments), Decimal("0"))
     rows_html.append(
         "<tr class='total'>"
         "<td colspan='2'>Total</td>"
         f"<td class='num'>{_money(total)}</td>"
         f"<td class='num'>{_money(total_paid)}</td>"
-        f"<td class='num bal'>{_money(float(total) - total_paid)}</td>"
+        f"<td class='num bal'>{_money(Decimal(str(total)) - total_paid)}</td>"
         "</tr>"
     )
 
@@ -120,7 +122,9 @@ def invoice_html(
     body = (
         f"<h1>Invoice #{job_id}-{seq}</h1>"
         f"<p class='re'>RE: {html.escape(str(title) or '')}</p>"
-        "<table class='parties'><tr>"
+        + (f"<p>Issued: {html.escape(str(doc_date))}</p>" if doc_date else "")
+        + (f"<p class='memo'>{html.escape(memo)}</p>" if memo else "")
+        + "<table class='parties'><tr>"
         "<td><span class='label'>To:</span><br>"
         f"{to_html}</td>"
         "<td><span class='label'>From:</span><br>"
@@ -147,6 +151,8 @@ def build_invoice_pdf(
     payments: list[tuple],
     folder_path: str,
     user: dict | None = None,
+    doc_date: str | None = None,
+    memo: str | None = None,
 ) -> str:
     """Write invoice_<seq>.pdf rendering the schedule + ledger; return the path.
 
@@ -162,7 +168,7 @@ def build_invoice_pdf(
     """
     out = Path(folder_path) / f"invoice_{seq}.pdf"
     out.parent.mkdir(parents=True, exist_ok=True)
-    doc = invoice_html(job_id, seq, client, title, total, schedule, payments, user=user)
+    doc = invoice_html(job_id, seq, client, title, total, schedule, payments, user=user, doc_date=doc_date, memo=memo)
     HTML(string=doc).write_pdf(str(out))
     log.info("Rendered invoice PDF (job #%s doc #%s) at %s", job_id, seq, out)
     return str(out)
@@ -194,6 +200,7 @@ def _wrap_html(body: str) -> str:
   .ledger .bal {{ font-weight: 600; }}
   .ledger .total td {{ font-weight: bold; border-top: 2px solid #cfcfcf;
                         background: #f4f5f7; }}
+  .memo {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
   .thanks {{ margin-top: 18pt; color: #555; font-style: italic; }}
 </style></head>
 <body>{body}</body></html>"""

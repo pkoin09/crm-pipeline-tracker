@@ -120,3 +120,15 @@ def _add_days(start: date, days: int) -> date:
     from datetime import timedelta
 
     return start + timedelta(days=days)
+
+
+def parse_money(value: str) -> Decimal:
+    """Accept currency formatting, but never silently turn malformed input into zero."""
+    import re
+    text = str(value).strip()
+    if not re.fullmatch(r"-?\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?", text):
+        raise ValueError("Amount must be a number with at most two decimal places")
+    amount = Decimal(text.replace("$", "").replace(",", ""))
+    if abs(amount) >= Decimal("100000000"):
+        raise ValueError("Amount is too large")
+    return amount.quantize(Decimal("0.01"))

@@ -2,8 +2,23 @@
 
 from typing import List, Optional, Dict, Any
 from datetime import date
+from functools import wraps
 
-from crm_core.services.users import UserService as CoreUserService, get_or_create_user
+from crm_core.services.users import UserService as CoreUserService, DuplicateEmailError
+from crm_core.services.jobs import ClientReassignmentError
+from crm_api.core.exceptions import CRMAPIException, ValidationError
+
+
+def client_errors(method):
+    @wraps(method)
+    def wrapped(*args, **kwargs):
+        try:
+            return method(*args, **kwargs)
+        except (DuplicateEmailError, ClientReassignmentError) as exc:
+            raise CRMAPIException(str(exc), status_code=409) from exc
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+    return wrapped
 from crm_core.db import get_db as core_get_db
 
 
@@ -24,6 +39,7 @@ class UserService:
     def search_users(self, q: str, limit: int = 10) -> List[Dict[str, Any]]:
         return self.core.search_users(q, limit)
 
+    @client_errors
     def create_user(
         self,
         name: str,
@@ -45,5 +61,6 @@ class UserService:
     def get_user(self, user_id: int) -> Optional[Dict[str, Any]]:
         return self.core.get_user(user_id)
 
+    @client_errors
     def update_user(self, user_id: int, **kwargs) -> Optional[Dict[str, Any]]:
         return self.core.update_user(user_id, **kwargs)

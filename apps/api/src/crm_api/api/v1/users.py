@@ -15,17 +15,15 @@ from crm_api.schemas.users import (
     ClientSearchResult,
 )
 from crm_api.services.users import UserService
-from crm_api.services.events import EventService
+import logging
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
 
 def get_user_service(db=Depends(get_db)) -> UserService:
     return UserService(db)
-
-
-def get_event_service() -> EventService:
-    return EventService()
 
 
 @router.get("", response_model=ClientListResponse)
@@ -61,7 +59,6 @@ def search_users(
 def create_user(
     user: ClientCreate,
     service: UserService = Depends(get_user_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Create a new client."""
     created = service.create_user(
@@ -75,11 +72,8 @@ def create_user(
         phone=user.phone,
         contact=user.contact,
     )
-    event_service.log_event(
-        job_id=0,
-        kind="user_created",
-        notes=f"Created client '{created.name}'",
-    )
+    # Client profiles have no job ID; job_events only accepts real jobs.
+    log.info("Created client id=%s", created["id"])
     return ClientResponse.model_validate(created)
 
 
@@ -100,7 +94,6 @@ def update_user(
     user_id: int,
     user_update: ClientUpdate,
     service: UserService = Depends(get_user_service),
-    event_service: EventService = Depends(get_event_service),
 ):
     """Update a client."""
     existing = service.get_user(user_id)
@@ -111,9 +104,5 @@ def update_user(
     if not updated:
         raise NotFoundError("Client", user_id)
 
-    event_service.log_event(
-        job_id=0,
-        kind="user_updated",
-        notes=f"Updated client '{updated.name}'",
-    )
+    log.info("Updated client id=%s", updated["id"])
     return ClientResponse.model_validate(updated)

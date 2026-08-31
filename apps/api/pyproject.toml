@@ -9,7 +9,7 @@ description = "FastAPI backend for CRM Pipeline"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "crm-core @ file:///Users/mdosi/Documents/Apps/CRM/packages/crm-core/dist/crm_core-0.2.0-py3-none-any.whl",
+    "crm-core",
     "fastapi>=0.111.0",
     "uvicorn[standard]>=0.30.0",
     "pydantic>=2.7.0",
@@ -67,3 +67,6 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
 ]
+
+[tool.uv.sources]
+crm-core = { path = "../../packages/crm-core", editable = true }

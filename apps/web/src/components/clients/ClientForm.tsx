@@ -10,13 +10,13 @@ import { Label } from "@/components/ui/label";
 import { DialogFooter } from "@/components/ui/dialog";
 
 const clientSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: z.string().trim().min(1, "Name is required"),
   city: z.string().optional(),
   state: z.string().optional(),
   country: z.string().default("USA"),
   address: z.string().optional(),
   postal_code: z.string().optional(),
-  email: z.string().email("Invalid email").optional().or(z.literal("")),
+  email: z.string().trim().email("Invalid email").optional().or(z.literal("")),
   phone: z.string().optional(),
   contact: z.string().optional(),
 });
@@ -27,10 +27,11 @@ interface ClientFormProps {
   initialData?: Partial<ClientFormData> & { id?: number };
   onSubmit: (data: ClientFormData) => void;
   isLoading?: boolean;
+  errorMessage?: string;
   onClose: () => void;
 }
 
-export function ClientForm({ initialData, onSubmit, isLoading, onClose }: ClientFormProps) {
+export function ClientForm({ initialData, onSubmit, isLoading, errorMessage, onClose }: ClientFormProps) {
   const form = useForm<ClientFormData>({
     resolver: zodResolver(clientSchema),
     defaultValues: {
@@ -49,13 +50,13 @@ export function ClientForm({ initialData, onSubmit, isLoading, onClose }: Client
   const handleSubmit = (data: ClientFormData) => {
     const cleanData = {
       ...data,
-      email: data.email || undefined,
-      phone: data.phone || undefined,
-      city: data.city || undefined,
-      state: data.state || undefined,
-      address: data.address || undefined,
-      postal_code: data.postal_code || undefined,
-      contact: data.contact || undefined,
+      email: data.email || "",
+      phone: data.phone || "",
+      city: data.city || "",
+      state: data.state || "",
+      address: data.address || "",
+      postal_code: data.postal_code || "",
+      contact: data.contact || "",
     };
     onSubmit(cleanData);
   };
@@ -151,6 +152,8 @@ export function ClientForm({ initialData, onSubmit, isLoading, onClose }: Client
           {...form.register("country")}
         />
       </div>
+
+      {errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>

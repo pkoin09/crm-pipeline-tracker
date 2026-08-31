@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Plus, Search, Filter, ChevronDown, GripVertical } from "lucide-react";
 import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { jobsApi } from "@/lib/api";
+import { jobsApi, allPages } from "@/lib/api";
 import { JobStatus, ALLOWED_TRANSITIONS } from "@/types/jobs";
 import {
   DragDropContext,
@@ -136,7 +136,7 @@ export default function PipelinePage() {
 
   const { data: jobsData, isLoading, error } = useQuery({
     queryKey: ["jobs", "all"],
-    queryFn: () => jobsApi.list({ page_size: 500 }),
+    queryFn: () => allPages<Job>(jobsApi.list).then((items) => ({ items })),
   });
 
   const allJobs = jobsData?.items || [];
@@ -223,11 +223,12 @@ export default function PipelinePage() {
           </div>
           <div className="flex gap-2">
             <Button asChild>
-              <a href="/jobs/new"><Plus className="h-4 w-4 mr-2" />New Job</a>
+              <a href="/jobs?new=1"><Plus className="h-4 w-4 mr-2" />New Job</a>
             </Button>
           </div>
         </div>
 
+        {updateStatusMutation.error && <p role="alert" className="text-destructive">{updateStatusMutation.error.message}</p>}
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-4">
           <div className="relative flex-1">

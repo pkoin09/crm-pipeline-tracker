@@ -1,7 +1,6 @@
 """Invoice schemas for the API."""
 
 from datetime import date
-from decimal import Decimal
 from typing import Optional, Literal
 from pydantic import BaseModel, Field, ConfigDict
 from crm_api.schemas.common import ListParams, PaginatedResponse
@@ -53,7 +52,7 @@ class InvoiceResponse(BaseModel):
 
 
 class InvoiceListParams(ListParams):
-    status: Optional[str] = None
+    status: Optional[Literal["SENT", "PAID", "PARTIAL", "OVERDUE"]] = None
 
 
 class InvoiceListResponse(PaginatedResponse[InvoiceResponse]):
@@ -61,7 +60,7 @@ class InvoiceListResponse(PaginatedResponse[InvoiceResponse]):
 
 
 class PaymentCreate(BaseModel):
-    line: Optional[int] = None
+    line: Optional[int] = Field(default=None, ge=1)
     amount: Optional[str] = None
     paid_date: Optional[date] = None
     notes: Optional[str] = None

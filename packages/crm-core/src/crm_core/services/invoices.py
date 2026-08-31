@@ -10,6 +10,8 @@ See ``TODO.md`` (invoice-ledger memo / D1 v3) and
 """
 
 import logging
+from functools import wraps
+from threading import RLock
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 
@@ -19,18 +21,30 @@ from crm_core.models import (
     Invoice,
     InvoiceScheduleLine,
     InvoiceStatus,
-    JobStatus,
 )
-from crm_core.services.events import log_event
-from crm_core.services.jobs import get_job, update_job_status
-from crm_core.utils import clean_amount, split_amount, spread_due_dates
+from crm_core.utils import split_amount, spread_due_dates, parse_money
 
 log = logging.getLogger(__name__)
+
+
+_write_lock = RLock()
+
+
+def _serialized_write(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        # DuckDB file locking covers separate CLI processes. Serialize writes
+        # within this API process so concurrent requests cannot reuse a sequence
+        # or spend the same outstanding payment balance.
+        with _write_lock:
+            return function(*args, **kwargs)
+    return wrapped
 
 
 # --- creation ---------------------------------------------------------------
 
 
+@_serialized_write
 def create_invoice(
     job_id: int,
     amount: str,
@@ -47,38 +61,33 @@ def create_invoice(
     spread across N scheduled due rows (``utils.spread_due_dates``). Full payment
     is the degenerate ``installments=1`` case — same machinery.
 
-    Returns ``None`` if the job doesn't exist. The caller generates the PDF and
-    advances the job to INVOICED; the event (with the PDF path) is logged there.
+    Returns ``None`` if the job does not exist. Creation records one INVOICED
+    event and refreshes the job projection atomically with the document.
     """
+    total_amount = parse_money(amount)
+    if total_amount < 0:
+        raise ValueError("Invoice amount cannot be negative")
+    if not 1 <= installments <= 12:
+        raise ValueError("Installments must be between 1 and 12")
+    if every not in ("month", "week", "days"):
+        raise ValueError("Cadence must be month, week or days")
+    if anchor_day is not None and not 1 <= anchor_day <= 31:
+        raise ValueError("Anchor day must be between 1 and 31")
     conn = get_db()
     row = conn.execute(
-        "SELECT j.client, j.title, j.folder_path, "
-        "u.id, u.name, u.city, u.address, u.state, u.postal_code, u.country, "
-        "u.email, u.phone "
-        "FROM jobs j LEFT JOIN users u ON j.user_id = u.id WHERE j.id = ?",
-        [job_id],
+        "SELECT folder_path FROM jobs WHERE id = ?", [job_id]
     ).fetchone()
     if not row:
         log.warning("Invoice failed: job #%s not found", job_id)
         return None
-    client, title, folder_path, _uid, _uname, _ucity, _uaddr, _ustate, _uzip, _ucountry, _uemail, _uphone = row
-    user = {
-        "name": client,  # start with the job's client name
-        "address": _uaddr,
-        "city": _ucity,
-        "state": _ustate,
-        "postal_code": _uzip,
-        "country": _ucountry,
-        "email": _uemail,
-        "phone": _uphone,
-    }
+    folder_path = row[0]
 
     seq = conn.execute(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM invoices WHERE job_id = ?", [job_id]
     ).fetchone()[0]
     doc_date = datetime.now().date()
 
-    parts = split_amount(amount, installments)
+    parts = split_amount(total_amount, installments)
     # Single invoice: due = today + INVOICE_DUE_DAYS (the classic default). With
     # installments > 1, spread monthly (or by `every`) from the first due date.
     start = first_due or (doc_date + timedelta(days=INVOICE_DUE_DAYS))
@@ -87,36 +96,29 @@ def create_invoice(
     else:
         due_dates = [start]
 
-    conn.execute(
-        "INSERT INTO invoices (job_id, seq, doc_date, memo, folder_path) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (job_id, seq, doc_date, memo, folder_path),
-    )
-    for line, (amt, due) in enumerate(zip(parts, due_dates), start=1):
+    # Commit the document, schedule, event and status together: a failed write
+    # must not leave a half-created invoice that gets duplicated on retry.
+    conn.execute("BEGIN TRANSACTION")
+    try:
         conn.execute(
-            "INSERT INTO invoice_schedule (job_id, seq, line, due_date, amount) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (job_id, seq, line, due, Decimal(amt)),
+            "INSERT INTO invoices (job_id, seq, doc_date, memo, folder_path) VALUES (?, ?, ?, ?, ?)",
+            [job_id, seq, doc_date, memo, folder_path],
         )
-
-    total = sum(parts)
-    log.info(
-        "Created invoice (job #%s doc #%s): %s in %d installment(s)", job_id, seq, total, installments
-    )
-    return {
-        "job_id": job_id,
-        "seq": seq,
-        "client": client,
-        "title": title,
-        "total": str(total),
-        "due": due_dates[0].isoformat(),
-        "schedule": [
-            {"line": i + 1, "due_date": due_dates[i].isoformat(), "amount": str(parts[i])}
-            for i in range(installments)
-        ],
-        "folder_path": folder_path,
-        "user": user,
-    }
+        for line, (amt, due) in enumerate(zip(parts, due_dates), start=1):
+            conn.execute(
+                "INSERT INTO invoice_schedule (job_id, seq, line, due_date, amount) VALUES (?, ?, ?, ?, ?)",
+                [job_id, seq, line, due, amt],
+            )
+        _refresh_job_payment_status(conn, job_id, invoiced=True)
+        conn.execute(
+            "INSERT INTO job_events (id, job_id, kind, notes) VALUES (nextval('seq_event_id'), ?, 'INVOICED', ?)",
+            [job_id, f"Created invoice #{seq}: ${total_amount}"],
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return invoice_render_payload(job_id, seq)
 
 
 # --- reading ----------------------------------------------------------------
@@ -161,7 +163,7 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
     """
     conn = get_db()
     row = conn.execute(
-        "SELECT j.client, j.title, j.folder_path, "
+        "SELECT COALESCE(u.name, j.client), j.title, i.folder_path, i.doc_date, i.memo, "
         "u.city, u.address, u.state, u.postal_code, u.country, u.email, u.phone "
         "FROM invoices i JOIN jobs j ON i.job_id = j.id "
         "LEFT JOIN users u ON j.user_id = u.id "
@@ -170,7 +172,7 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
     ).fetchone()
     if not row:
         return None
-    client, title, folder_path, ucity, uaddr, ustate, uzip, ucountry, uemail, uphone = row
+    client, title, folder_path, doc_date, memo, ucity, uaddr, ustate, uzip, ucountry, uemail, uphone = row
     user = {
         "name": client,
         "address": uaddr,
@@ -190,6 +192,10 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
         "client": client,
         "title": title,
         "total": str(total),
+        "doc_date": doc_date.isoformat(),
+        "memo": memo,
+        "status": _derived_status(job_id, seq),
+        "balance": str(total - sum((Decimal(p[2]) for p in payments), Decimal("0"))),
         "schedule": [
             {"line": s.line, "due_date": s.due_date.isoformat(), "amount": str(s.amount)}
             for s in schedule
@@ -202,13 +208,14 @@ def invoice_render_payload(job_id: int, seq: int) -> dict | None:
 
 def _line_coverage(conn, job_id: int, seq: int) -> dict[int, Decimal]:
     """Map schedule line -> total paid against it (refunds count negative)."""
-    rows = conn.execute(
-        "SELECT line, COALESCE(SUM(amount), 0) "
-        "FROM invoice_payments WHERE job_id = ? AND seq = ? AND line IS NOT NULL "
-        "GROUP BY line",
-        [job_id, seq],
+    from crm_core.invoice_ledger import line_coverage
+    schedule = conn.execute(
+        "SELECT line, amount FROM invoice_schedule WHERE job_id=? AND seq=? ORDER BY line", [job_id, seq]
     ).fetchall()
-    return {r[0]: Decimal(r[1]) for r in rows}
+    payments = conn.execute(
+        "SELECT line, amount FROM invoice_payments WHERE job_id=? AND seq=? ORDER BY id", [job_id, seq]
+    ).fetchall()
+    return line_coverage(schedule, payments)
 
 
 def _derived_status(job_id: int, seq: int) -> str:
@@ -253,7 +260,7 @@ def list_invoices(status: str | None = None) -> list[Invoice]:
     """
     conn = get_db()
     rows = conn.execute(
-        "SELECT i.job_id, i.seq, j.client, i.doc_date, i.memo, i.folder_path, "
+        "SELECT i.job_id, i.seq, COALESCE(u.name, j.client), i.doc_date, i.memo, i.folder_path, "
         "u.city "
         "FROM invoices i JOIN jobs j ON i.job_id = j.id "
         "LEFT JOIN users u ON j.user_id = u.id "
@@ -302,6 +309,7 @@ def _next_unpaid_line(conn, job_id: int, seq: int) -> int | None:
     return None
 
 
+@_serialized_write
 def record_payment(
     job_id: int,
     seq: int,
@@ -328,62 +336,68 @@ def record_payment(
         log.warning("Payment failed: invoice (job #%s doc #%s) not found", job_id, seq)
         return None
 
-    pdate = paid_date or datetime.now().date()
-
-    # No explicit line: fill the next unpaid scheduled line in full.
-    if line is None and amount is None:
-        line = _next_unpaid_line(conn, job_id, seq)
+    pdate = paid_date or date.today()
+    schedule = conn.execute(
+        "SELECT line, amount FROM invoice_schedule WHERE job_id=? AND seq=? ORDER BY line", [job_id, seq]
+    ).fetchall()
+    owed = {ln: Decimal(amt) for ln, amt in schedule}
+    coverage = _line_coverage(conn, job_id, seq)
+    if line is not None and line not in owed:
+        raise ValueError("Payment line does not exist on this invoice")
+    if amount is None:
         if line is None:
-            # No unpaid schedule line: the document is already settled (incl. a $0
-            # pro-bono invoice, which is trivially satisfied). Don't write a spurious
-            # $0 ledger row — return an "already paid" marker so the CLI can be calm
-            # instead of erroring. (see TODO.md / invoice-ledger memo)
-            log.info("Payment: invoice (job #%s doc #%s) already fully paid", job_id, seq)
-            return {
-                "job_id": job_id,
-                "seq": seq,
-                "line": None,
-                "amount": "0",
-                "paid_date": pdate.isoformat(),
-                "already_paid": True,
-            }
-        row = conn.execute(
-            "SELECT amount FROM invoice_schedule WHERE job_id=? AND seq=? AND line=?",
-            [job_id, seq, line],
-        ).fetchone()
-        amt = clean_amount(str(row[0])) if row else "0"
-    else:
-        amt = clean_amount(amount) if amount is not None else "0"
-        if line is None and Decimal(amt) >= 0:
-            # A bare positive amount with no line: apply to the next unpaid line.
             line = _next_unpaid_line(conn, job_id, seq)
+        amt = owed[line] - coverage.get(line, Decimal("0")) if line is not None else Decimal("0")
+        if amt <= 0:
+            return {"job_id": job_id, "seq": seq, "line": line, "amount": "0.00", "paid_date": pdate.isoformat(), "already_paid": True}
+    else:
+        amt = parse_money(amount)
+        if amt == 0:
+            raise ValueError("Payment amount must not be zero")
 
-    pay_id = conn.execute("SELECT nextval('seq_event_id')").fetchone()[0]
-    conn.execute(
-        "INSERT INTO invoice_payments (id, job_id, seq, line, amount, paid_date, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [pay_id, job_id, seq, line, Decimal(amt), pdate, notes],
-    )
-
-    event_kind = "REFUND" if Decimal(amt) < 0 else JobStatus.PAID.value
-    log_event(job_id, event_kind, notes=f"doc #{seq} line {line}: ${amt}")
-    log.info("Payment %s (job #%s doc #%s line %s): %s", pay_id, job_id, seq, line, amt)
-
-    # Refresh the job's PAID projection when this document is fully satisfied.
-    # NOTE: stamps ``jobs.status`` + ``paid_date`` directly rather than calling
-    # ``update_job_status``, which would emit a second PAID event — the per-
-    # payment PAID event above is already the timeline record. The status column
-    # is a denormalised fast-projection (see TODO.md D3); the ledger
-    # is the source of truth, so a silent flip here is correct, not a leak.
-    if job_is_fully_paid(job_id):
-        job = get_job(job_id)
-        if job and job.status != JobStatus.PAID.value:
-            conn = get_db()
+    candidates = [line] if line is not None else list(owed)
+    if amt < 0 and line is None:
+        candidates.reverse()  # refunds reopen the most recently covered installments
+    capacities = {ln: (owed[ln] - coverage.get(ln, Decimal("0")) if amt > 0 else coverage.get(ln, Decimal("0"))) for ln in candidates}
+    if abs(amt) > sum((max(cap, Decimal("0")) for cap in capacities.values()), Decimal("0")):
+        raise ValueError("Payment exceeds the outstanding balance" if amt > 0 else "Refund exceeds the amount paid")
+    allocations = []
+    remaining = abs(amt)
+    for ln in candidates:
+        allocated = min(remaining, max(capacities[ln], Decimal("0")))
+        if allocated:
+            allocations.append((ln, allocated if amt > 0 else -allocated))
+            remaining -= allocated
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        for ln, allocated in allocations:
             conn.execute(
-                "UPDATE jobs SET status = ?, paid_date = CURRENT_DATE WHERE id = ?",
-                [JobStatus.PAID.value, job_id],
+                "INSERT INTO invoice_payments (id, job_id, seq, line, amount, paid_date, notes) "
+                "VALUES (nextval('seq_event_id'), ?, ?, ?, ?, ?, ?)",
+                [job_id, seq, ln, allocated, pdate, notes],
             )
-    return {"job_id": job_id, "seq": seq, "line": line, "amount": str(amt), "paid_date": pdate.isoformat()}
+        conn.execute(
+            "INSERT INTO job_events (id, job_id, kind, notes) VALUES (nextval('seq_event_id'), ?, ?, ?)",
+            [job_id, "REFUND" if amt < 0 else "PAID", f"Invoice #{seq}: ${amt}" + (f" — {notes}" if notes else "")],
+        )
+        _refresh_job_payment_status(conn, job_id, paid_date=pdate)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"job_id": job_id, "seq": seq, "line": allocations[0][0] if len(allocations) == 1 else None,
+            "amount": str(amt), "paid_date": pdate.isoformat(), "already_paid": False}
+
+
+def _refresh_job_payment_status(conn, job_id: int, *, invoiced: bool = False, paid_date: date | None = None) -> None:
+    owed, paid = conn.execute(
+        "SELECT (SELECT COALESCE(SUM(amount),0) FROM invoice_schedule WHERE job_id=?), "
+        "(SELECT COALESCE(SUM(amount),0) FROM invoice_payments WHERE job_id=?)", [job_id, job_id]
+    ).fetchone()
+    status = "PAID" if paid >= owed else "INVOICED"
+    conn.execute("UPDATE jobs SET status=?, paid_date=? WHERE id=?", [status, (paid_date or date.today()) if status == "PAID" else None, job_id])
+    if invoiced:
+        conn.execute("UPDATE jobs SET invoice_date=CURRENT_DATE WHERE id=?", [job_id])
 
 
 def job_is_fully_paid(job_id: int) -> bool:
@@ -426,7 +440,7 @@ class InvoiceService:
         return create_invoice(job_id, amount, installments, every, first_due, anchor_day, memo)
 
     def get_invoice(self, job_id: int, seq: int) -> dict | None:
-        return get_invoice(job_id, seq)
+        return invoice_render_payload(job_id, seq)
 
     def list_invoices(self, status: str | None = None) -> list:
         return list_invoices(status)
@@ -440,10 +454,13 @@ class InvoiceService:
         paid_date: date | None = None,
         notes: str | None = None,
     ) -> dict:
-        return record_payment(job_id, seq, line, amount, paid_date, notes)
+        return record_payment(job_id, seq, amount=amount, line=line, paid_date=paid_date, notes=notes)
 
-    def render_pdf(self, invoice: dict, job) -> bytes:
-        return render_invoice_pdf(invoice, job)
+    def render_pdf(self, invoice: dict, job=None) -> bytes:
+        from weasyprint import HTML
+        return HTML(string=self.render_html(invoice)).write_pdf()
 
-    def render_html(self, invoice: dict, job) -> str:
-        return render_invoice_html(invoice, job)
+    def render_html(self, invoice: dict, job=None) -> str:
+        from crm_core.pdf.invoices import invoice_html
+        keys = ("job_id", "seq", "client", "title", "total", "schedule", "payments", "user", "doc_date", "memo")
+        return invoice_html(**{key: invoice[key] for key in keys if key in invoice})

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn, formatCurrency } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { dashboardApi } from "@/lib/api";
 import {
@@ -35,7 +35,7 @@ const COLORS = [
 export default function AnalyticsPage() {
   const [months, setMonths] = React.useState(12);
 
-  const { data: dashboard, isLoading, error } = useQuery({
+  const { data: dashboard, isLoading } = useQuery({
     queryKey: ["dashboard"],
     queryFn: dashboardApi.get,
   });

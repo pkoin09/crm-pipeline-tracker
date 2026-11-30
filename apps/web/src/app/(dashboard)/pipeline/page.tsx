@@ -2,10 +2,9 @@
 
 import * as React from "react";
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
-import { Plus, Search, Filter, ChevronDown, GripVertical } from "lucide-react";
+import { Plus, Search, GripVertical } from "lucide-react";
 import { cn, formatCurrency, formatDateShort } from "@/lib/utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { jobsApi, allPages } from "@/lib/api";

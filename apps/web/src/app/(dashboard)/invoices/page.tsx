@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Plus, Search, Download, Eye, DollarSign, AlertTriangle, CheckCircle } from "lucide-react";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, clientLabel, formatCurrency, formatDate } from "@/lib/utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { invoicesApi, jobsApi, allPages, downloadDocument } from "@/lib/api";
 import { Invoice, InvoiceStatus } from "@/types/invoices";
@@ -182,7 +182,7 @@ export default function InvoicesPage() {
                     {invoices.map((invoice: Invoice) => (
                       <TableRow key={`${invoice.job_id}-${invoice.seq}`}>
                         <TableCell className="font-mono text-sm">{invoice.invoice_number}</TableCell>
-                        <TableCell className="font-medium">{invoice.client}</TableCell>
+                        <TableCell className="font-medium">{clientLabel(invoice.client, invoice.user?.city)}</TableCell>
                         <TableCell className="max-w-xs truncate">{invoice.title}</TableCell>
                         <TableCell>
                           <StatusBadge status={invoice.status} />
@@ -192,7 +192,7 @@ export default function InvoicesPage() {
                           {formatCurrency(invoice.balance)}
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
-                          {invoice.schedule[0] ? formatDate(invoice.schedule[0].due_date) : "—"}
+                          {nextDue(invoice) ? formatDate(nextDue(invoice)!.due_date) : "—"}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
@@ -259,20 +259,42 @@ export default function InvoicesPage() {
   );
 }
 
+/** What's still owed on one schedule line (payments against it, refunds negative). */
+function lineRemaining(invoice: Invoice, l: Invoice["schedule"][number]): number {
+  const paid = invoice.payments.filter((p) => p.line === l.line).reduce((sum, p) => sum + Number(p.amount), 0);
+  return Number(l.amount) - paid;
+}
+
+/** The earliest installment not yet fully paid; undefined once the invoice is settled. */
+function nextDue(invoice: Invoice) {
+  return invoice.schedule.find((l) => lineRemaining(invoice, l) > 0);
+}
+
 function PaymentForm({ invoice, onSubmit, isLoading, errorMessage, onClose }: { invoice: Invoice; onSubmit: (data: any) => void; isLoading?: boolean; errorMessage?: string; onClose: () => void }) {
-  const [amount, setAmount] = React.useState("");
-  const [paidDate, setPaidDate] = React.useState(new Date().toISOString().split("T")[0]);
+  const [amount, setAmount] = React.useState(() => Number(invoice.balance).toFixed(2));
+  const [paidDate, setPaidDate] = React.useState(() => {
+    // Local date, not UTC: toISOString() rolls to tomorrow in the evening west of UTC.
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [notes, setNotes] = React.useState("");
   const [line, setLine] = React.useState("auto");
 
-  const unpaidLines = invoice.schedule.filter((l) => invoice.payments.filter((p) => p.line === l.line).reduce((sum, p) => sum + Number(p.amount), 0) < Number(l.amount));
+  const unpaidLines = invoice.schedule.filter((l) => lineRemaining(invoice, l) > 0);
+
+  // Prefill the amount: the whole balance for auto-apply, else what's left on that installment.
+  const selectLine = (value: string) => {
+    setLine(value);
+    const chosen = invoice.schedule.find((l) => String(l.line) === value);
+    setAmount((chosen ? lineRemaining(invoice, chosen) : Number(invoice.balance)).toFixed(2));
+  };
 
   return (
     <div className="space-y-4">
       <div className="space-y-2">
         <Label>Invoice</Label>
         <p className="text-sm text-muted-foreground">
-          {invoice.invoice_number} - {invoice.client} - {invoice.title}
+          {invoice.invoice_number} - {clientLabel(invoice.client, invoice.user?.city)} - {invoice.title}
         </p>
         <p className="text-sm font-medium">
           Balance: <span className="text-destructive">{formatCurrency(invoice.balance)}</span>
@@ -282,7 +304,7 @@ function PaymentForm({ invoice, onSubmit, isLoading, errorMessage, onClose }: { 
       {unpaidLines.length > 0 && (
         <div className="space-y-2">
           <Label htmlFor="line">Installment (optional)</Label>
-          <Select value={line} onValueChange={setLine}>
+          <Select value={line} onValueChange={selectLine}>
             <SelectTrigger id="line">
               <SelectValue placeholder="Select installment" />
             </SelectTrigger>

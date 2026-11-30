@@ -73,3 +73,7 @@ export function getStatusLabel(status: string): string {
   };
   return labels[status] || status;
 }
+/** Client name plus city, so two clients with the same name stay distinguishable. */
+export function clientLabel(name: string, city?: string | null): string {
+  return city ? `${name} · ${city}` : name;
+}

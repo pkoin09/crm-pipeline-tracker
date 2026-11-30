@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Plus, TrendingUp, TrendingDown, AlertTriangle, DollarSign, Briefcase, FileText, CheckCircle, Clock, Calendar, Users } from "lucide-react";
-import { formatCurrency, formatDate, cn } from "@/lib/utils";
+import { clientLabel, formatCurrency, formatDate, cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { dashboardApi } from "@/lib/api";
 
@@ -215,11 +215,11 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-3 max-h-64 overflow-y-auto">
-                {overdue.slice(0, 5).map((inv: { job_id: number; seq: number; client: string; title: string; balance: string; days_overdue: number }) => (
+                {overdue.slice(0, 5).map((inv: { job_id: number; seq: number; client: string; client_city?: string | null; title: string; balance: string; days_overdue: number }) => (
                   <div key={`${inv.job_id}-${inv.seq}`} className="p-3 rounded-lg border bg-destructive/5">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="font-medium">{inv.client}</p>
+                        <p className="font-medium">{clientLabel(inv.client, inv.client_city)}</p>
                         <p className="text-sm text-muted-foreground">{inv.title}</p>
                       </div>
                       <div className="text-right">
@@ -249,11 +249,11 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-3 max-h-64 overflow-y-auto">
-                {followups.slice(0, 5).map((job: { job_id: number; client: string; title: string; status: string; follow_up_date: string; days_until_due: number }) => (
+                {followups.slice(0, 5).map((job: { job_id: number; client: string; client_city?: string | null; title: string; status: string; follow_up_date: string; days_until_due: number }) => (
                   <div key={job.job_id} className="p-3 rounded-lg border bg-orange/5">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="font-medium">{job.client}</p>
+                        <p className="font-medium">{clientLabel(job.client, job.client_city)}</p>
                         <p className="text-sm text-muted-foreground">{job.title}</p>
                         <StatusBadge status={job.status} />
                       </div>
@@ -295,14 +295,14 @@ export default function DashboardPage() {
         <CardContent>
           {activity.length > 0 ? (
             <div className="space-y-3">
-              {activity.slice(0, 10).map((event: { id: number; job_title: string; client: string; kind: string; occurred_at: string }) => (
+              {activity.slice(0, 10).map((event: { id: number; job_title: string; client: string; client_city?: string | null; kind: string; occurred_at: string }) => (
                 <div key={event.id} className="flex items-center gap-4 p-3 rounded-lg hover:bg-muted/50 transition-colors">
                   <div className="flex-shrink-0 w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
                     <span className="text-xs font-medium text-primary">{event.kind.charAt(0)}</span>
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{event.job_title}</p>
-                    <p className="text-xs text-muted-foreground">{event.client} • {event.kind}</p>
+                    <p className="text-xs text-muted-foreground">{clientLabel(event.client, event.client_city)} • {event.kind}</p>
                   </div>
                   <time className="text-xs text-muted-foreground whitespace-nowrap">
                     {formatDate(event.occurred_at)}

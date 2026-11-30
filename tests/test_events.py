@@ -84,3 +84,27 @@ def test_job_events_table_is_append_only_by_shape(db: duckdb.DuckDBPyConnection)
     """job_events has the columns the event log relies on (D2)."""
     cols = {row[1] for row in db.execute("PRAGMA table_info('job_events')").fetchall()}
     assert cols == {"id", "job_id", "kind", "doc_path", "occurred_at", "notes"}
+
+
+def test_invoice_and_payment_events_have_timestamps():
+    """Regression: these events were inserted with NULL occurred_at, which broke /dashboard."""
+    j = _make_job()
+    create_invoice(j, "$1,200")
+    record_payment(j, 1)
+    events = list_events(j)
+    kinds = {e[1] for e in events}
+    assert {"INVOICED", "PAID"} <= kinds
+    assert all(e[3] is not None for e in events)
+
+
+def test_partial_payment_logs_payment_and_settling_payment_logs_paid():
+    """A partial installment is a PAYMENT; only the one that settles the invoice is PAID."""
+    j = _make_job()
+    create_invoice(j, "$1,200", installments=3)
+    record_payment(j, 1)  # installment 1 of 3
+    assert [e[1] for e in list_events(j)][-1] == "PAYMENT"
+    record_payment(j, 1)
+    assert [e[1] for e in list_events(j)][-1] == "PAYMENT"
+    record_payment(j, 1)  # last installment settles the invoice
+    assert [e[1] for e in list_events(j)][-1] == "PAID"
+    assert get_job(j).status == JobStatus.PAID.value

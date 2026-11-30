@@ -40,7 +40,7 @@ def test_invoice_create_list_payment_refund_and_pdf(db, tmp_path):
         assert updated["balance"] == "50.00"
         assert updated["status"] == "PARTIAL"
         assert db.execute("SELECT status, paid_date FROM jobs WHERE id=?", [job_id]).fetchone() == ("INVOICED", None)
-        assert db.execute("SELECT count(*) FROM job_events WHERE kind IN ('PAID', 'REFUND')").fetchone()[0] == 4
+        assert db.execute("SELECT count(*) FROM job_events WHERE kind IN ('PAYMENT', 'PAID', 'REFUND')").fetchone()[0] == 4
         preview = client.get(url + "/1/preview")
         assert preview.status_code == 200
         assert "Design &amp; development &lt;phase one&gt;" in preview.text

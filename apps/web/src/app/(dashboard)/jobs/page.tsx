@@ -2,16 +2,15 @@
 
 import * as React from "react";
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Plus, Search, Filter, Edit, Trash2, Eye, ExternalLink } from "lucide-react";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { Plus, Search, Edit, Trash2, ExternalLink } from "lucide-react";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { jobsApi, documentsApi, downloadDocument } from "@/lib/api";
 import { Job, JobStatus } from "@/types/jobs";

@@ -113,8 +113,8 @@ def create_invoice(
             )
         _refresh_job_payment_status(conn, job_id, invoiced=True)
         conn.execute(
-            "INSERT INTO job_events (id, job_id, kind, notes) VALUES (nextval('seq_event_id'), ?, 'INVOICED', ?)",
-            [job_id, f"Created invoice {invoice_number}: ${total_amount}"],
+            "INSERT INTO job_events (id, job_id, kind, occurred_at, notes) VALUES (nextval('seq_event_id'), ?, 'INVOICED', ?, ?)",
+            [job_id, datetime.now(), f"Created invoice {invoice_number}: ${total_amount}"],
         )
         conn.execute("COMMIT")
     except Exception:
@@ -329,7 +329,8 @@ def record_payment(
     line; ``amount=X`` makes it a partial (or a negative refund with ``line=None``);
     ``paid_date`` backdates.
 
-    Emits a ``PAID`` event (``REFUND`` for negative amounts) carrying the story;
+    Emits ``PAID`` when the payment settles the document, ``PAYMENT`` for a partial
+    one, and ``REFUND`` for negative amounts; the event carries the story and
     the ledger holds the numbers. Advances the job to ``PAID`` only when the
     document is fully satisfied. Returns ``None`` if the invoice doesn't exist.
     """
@@ -372,6 +373,13 @@ def record_payment(
         if allocated:
             allocations.append((ln, allocated if amt > 0 else -allocated))
             remaining -= allocated
+    # PAID only for the payment that settles the document; earlier installments are PAYMENTs.
+    if amt < 0:
+        event_kind = "REFUND"
+    elif sum(coverage.values(), Decimal("0")) + amt >= sum(owed.values(), Decimal("0")):
+        event_kind = "PAID"
+    else:
+        event_kind = "PAYMENT"
     conn.execute("BEGIN TRANSACTION")
     try:
         for ln, allocated in allocations:
@@ -381,8 +389,8 @@ def record_payment(
                 [job_id, seq, ln, allocated, pdate, notes],
             )
         conn.execute(
-            "INSERT INTO job_events (id, job_id, kind, notes) VALUES (nextval('seq_event_id'), ?, ?, ?)",
-            [job_id, "REFUND" if amt < 0 else "PAID", f"Invoice #{seq}: ${amt}" + (f" — {notes}" if notes else "")],
+            "INSERT INTO job_events (id, job_id, kind, occurred_at, notes) VALUES (nextval('seq_event_id'), ?, ?, ?, ?)",
+            [job_id, event_kind, datetime.now(), f"Invoice #{seq}: ${amt}" + (f" — {notes}" if notes else "")],
         )
         _refresh_job_payment_status(conn, job_id, paid_date=pdate)
         conn.execute("COMMIT")

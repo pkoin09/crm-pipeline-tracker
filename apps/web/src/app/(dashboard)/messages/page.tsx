@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { allPages, jobsApi, meetingsApi } from "@/lib/api";
+import { clientLabel } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -22,7 +23,7 @@ export default function MessagesPage() {
   }, []);
   const jobs = useQuery({
     queryKey: ["jobs", "all"],
-    queryFn: () => allPages<{ id: number; client: string; title: string }>(jobsApi.list),
+    queryFn: () => allPages<{ id: number; client: string; city?: string; title: string }>(jobsApi.list),
   });
   const messages = useQuery({
     queryKey: ["messages", jobId],
@@ -41,7 +42,7 @@ export default function MessagesPage() {
       <select id="message-job" value={jobId} onChange={(event) => setJobId(event.target.value)}
         className="block h-10 w-full max-w-xl rounded-md border border-input bg-background px-3">
         <option value="">All jobs</option>
-        {jobs.data?.map((job) => <option key={job.id} value={job.id}>#{job.id} — {job.client} — {job.title}</option>)}
+        {jobs.data?.map((job) => <option key={job.id} value={job.id}>#{job.id} — {clientLabel(job.client, job.city)} — {job.title}</option>)}
       </select>
       {jobs.error && <p role="alert">Could not load jobs. <Button variant="link" onClick={() => jobs.refetch()}>Retry</Button></p>}
     </div>
@@ -53,7 +54,7 @@ export default function MessagesPage() {
         return <Card key={message.id}>
           <CardHeader>
             <CardTitle className="text-lg">{message.title}</CardTitle>
-            <p className="text-sm text-muted-foreground">Job #{message.job_id}{job ? ` — ${job.client} — ${job.title}` : ""}</p>
+            <p className="text-sm text-muted-foreground">Job #{message.job_id}{job ? ` — ${clientLabel(job.client, job.city)} — ${job.title}` : ""}</p>
             <p className="text-sm text-muted-foreground">{message.meeting_date} at {message.meeting_time.slice(0, 5)}</p>
           </CardHeader>
           <CardContent><p className="whitespace-pre-wrap break-words">{message.notes || "No notes recorded."}</p></CardContent>

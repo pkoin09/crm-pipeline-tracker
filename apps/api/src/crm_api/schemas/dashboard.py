@@ -26,6 +26,7 @@ class OverdueInvoice(BaseModel):
     job_id: int
     seq: int
     client: str
+    client_city: Optional[str] = None
     title: str
     total: str
     balance: str
@@ -37,6 +38,7 @@ class OverdueInvoice(BaseModel):
 class FollowUpJob(BaseModel):
     job_id: int
     client: str
+    client_city: Optional[str] = None
     title: str
     status: str
     follow_up_date: date
@@ -48,6 +50,7 @@ class ActivityEvent(BaseModel):
     job_id: int
     job_title: str
     client: str
+    client_city: Optional[str] = None
     kind: str
     doc_path: Optional[str] = None
     occurred_at: datetime

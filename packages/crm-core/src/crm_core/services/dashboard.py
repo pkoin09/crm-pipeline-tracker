@@ -155,13 +155,14 @@ class DashboardService:
         rows = conn.execute("""
             SELECT
                 i.job_id, i.seq, j.client, j.title,
-                i.folder_path
+                i.folder_path, u.city
             FROM invoices i
             JOIN jobs j ON i.job_id = j.id
+            LEFT JOIN users u ON u.id = j.user_id
         """).fetchall()
 
         overdue = []
-        for job_id, seq, client, title, folder_path in rows:
+        for job_id, seq, client, title, folder_path, client_city in rows:
             st = _derived_status(job_id, seq)
             if st != InvoiceStatus.OVERDUE.value:
                 continue
@@ -205,6 +206,7 @@ class DashboardService:
                     "job_id": job_id,
                     "seq": seq,
                     "client": client,
+                    "client_city": client_city,
                     "title": title,
                     "total": f"{float(total):.2f}",
                     "balance": f"{float(balance):.2f}",
@@ -224,8 +226,10 @@ class DashboardService:
 
         rows = self.db.execute("""
             SELECT j.id, j.client, j.title, j.status, j.follow_up_date,
-                   (CAST(j.follow_up_date AS DATE) - CAST(? AS DATE)) as days_until
+                   (CAST(j.follow_up_date AS DATE) - CAST(? AS DATE)) as days_until,
+                   u.city
             FROM jobs j
+            LEFT JOIN users u ON u.id = j.user_id
             WHERE j.follow_up_date IS NOT NULL
             AND j.follow_up_date <= ?
             AND j.status NOT IN ('DENIED', 'PAID')
@@ -241,6 +245,7 @@ class DashboardService:
                 "status": row[3],
                 "follow_up_date": row[4],
                 "days_until_due": max(0, int(row[5])),
+                "client_city": row[6],
             })
 
         return followups
@@ -249,9 +254,10 @@ class DashboardService:
         """Get recent activity events."""
         rows = self.db.execute("""
             SELECT e.id, e.job_id, j.title as job_title, j.client,
-                   e.kind, e.doc_path, e.occurred_at, e.notes
+                   e.kind, e.doc_path, e.occurred_at, e.notes, u.city
             FROM job_events e
             JOIN jobs j ON e.job_id = j.id
+            LEFT JOIN users u ON u.id = j.user_id
             WHERE e.job_id > 0
             ORDER BY e.occurred_at DESC
             LIMIT ?
@@ -268,6 +274,7 @@ class DashboardService:
                 "doc_path": row[5],
                 "occurred_at": row[6],
                 "notes": row[7],
+                "client_city": row[8],
             })
 
         return activity

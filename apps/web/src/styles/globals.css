@@ -4,32 +4,35 @@
 
 @layer base {
   :root {
-    --hue: 198;
-    --base-100: 99% 0.05 var(--hue);
-    --base-200: 90% 0.1 var(--hue);
-    --base-300: 80% 0.2 var(--hue);
-    --base-400: 72% 0.25 var(--hue);
-    --base-500: 67% 0.31 var(--hue);
-    --base-600: 50% 0.27 var(--hue);
-    --base-700: 35% 0.25 var(--hue);
-    --base-800: 25% 0.2 var(--hue);
-    --base-900: 13% 0.2 var(--hue);
-    --base-1000: 5% 0.1 var(--hue);
+    /* Neutral base: change --hue to tint it, keep chroma low */
+    --hue: 255;
+    --base-100: 98.5% 0.004 var(--hue);
+    --base-200: 95.5% 0.007 var(--hue);
+    --base-300: 90% 0.012 var(--hue);
+    --base-400: 80% 0.018 var(--hue);
+    --base-500: 65% 0.022 var(--hue);
+    --base-600: 52% 0.024 var(--hue);
+    --base-700: 37% 0.025 var(--hue);
+    --base-800: 24% 0.022 var(--hue);
+    --base-900: 17% 0.018 var(--hue);
+    --base-1000: 10% 0.012 var(--hue);
 
-    --primary-200: 90.3% 0.0732 319.62;
-    --primary-300: 83.3% 0.1322 321.43;
-    --primary-700: 51.8% 0.2258 323.95;
+    /* Accent: change --accent-hue to recolor primary + brand together */
+    --accent-hue: 277;
+    --primary-200: 90% 0.05 var(--accent-hue);
+    --primary-300: 78% 0.11 var(--accent-hue);
+    --primary-700: 51% 0.2 var(--accent-hue);
 
-    --brand-50: 97.71% 0.0125 236.62;
-    --brand-100: 95.14% 0.025 236.82;
-    --brand-200: 90.14% 0.0555 230.9;
-    --brand-300: 82.76% 0.1013 230.32;
-    --brand-400: 75.35% 0.139 232.66;
-    --brand-500: 68.47% 0.1479 237.32;
-    --brand-600: 58.76% 0.1389 241.97;
-    --brand-700: 50% 0.1193 242.75;
-    --brand-800: 44.34% 0.1 240.79;
-    --brand-900: 39.12% 0.0845 240.88;
+    --brand-50: 97.5% 0.012 var(--accent-hue);
+    --brand-100: 94.5% 0.025 var(--accent-hue);
+    --brand-200: 89% 0.05 var(--accent-hue);
+    --brand-300: 81% 0.09 var(--accent-hue);
+    --brand-400: 72% 0.13 var(--accent-hue);
+    --brand-500: 62% 0.17 var(--accent-hue);
+    --brand-600: 54% 0.19 var(--accent-hue);
+    --brand-700: 48% 0.18 var(--accent-hue);
+    --brand-800: 41% 0.15 var(--accent-hue);
+    --brand-900: 35% 0.12 var(--accent-hue);
     --brand-ink: var(--brand-700);
 
     --gray-50: 98.46% 0.0017 247.84;

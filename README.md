@@ -12,26 +12,25 @@ Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine un
 
 ## Contents
 
-- [CRM Pipeline Tracker 🗂️](#crm-pipeline-tracker-️)
-  - [Contents](#contents)
-  - [Core Philosophy: Your Computer Is the Source of Truth](#core-philosophy-your-computer-is-the-source-of-truth)
-  - [Key Features](#key-features)
-  - [System Architecture](#system-architecture)
-  - [Getting Started](#getting-started)
-    - [Web document flow](#web-document-flow)
-    - [Invoice numbers](#invoice-numbers)
-    - [Styling and logo](#styling-and-logo)
-    - [Verification](#verification)
-  - [Job Status Flow](#job-status-flow)
-  - [Usage](#usage)
-    - [i. Add a job](#i-add-a-job)
-    - [ii. Move a job through the flow](#ii-move-a-job-through-the-flow)
-    - [iii. Invoices: documents, schedules, and a payments ledger](#iii-invoices-documents-schedules-and-a-payments-ledger)
-    - [iv. Record a payment](#iv-record-a-payment)
-    - [v. The timeline view](#v-the-timeline-view)
-    - [vi. Meetings](#vi-meetings)
-    - [vii. Client profiles](#vii-client-profiles)
-  - [Deferred — built storage, no UI yet](#deferred--built-storage-no-ui-yet)
+1. [Core Philosophy: Your Computer Is the Source of Truth](#core-philosophy-your-computer-is-the-source-of-truth)
+2. [Key Features](#key-features)
+3. [System Architecture](#system-architecture)
+4. [Getting Started](#getting-started)
+   - i. [Web document flow](#web-document-flow)
+   - ii. [Search, pipeline, and messages](#search-pipeline-and-messages)
+   - iii. [Invoice numbers](#invoice-numbers)
+   - iv. [Styling and logo](#styling-and-logo)
+   - v. [Verification](#verification)
+5. [Job Status Flow](#job-status-flow)
+6. [Usage](#usage)
+   - i. [Add a job](#i-add-a-job)
+   - ii. [Move a job through the flow](#ii-move-a-job-through-the-flow)
+   - iii. [Invoices: documents, schedules, and a payments ledger](#iii-invoices-documents-schedules-and-a-payments-ledger)
+   - iv. [Record a payment](#iv-record-a-payment)
+   - v. [The timeline view](#v-the-timeline-view)
+   - vi. [Meetings](#vi-meetings)
+   - vii. [Client profiles](#vii-client-profiles)
+7. [Deferred: built storage, no UI yet](#deferred--built-storage-no-ui-yet)
 
 ---
 
@@ -62,6 +61,7 @@ The only thing that ever leaves the folder is whatever you attach to an email yo
 - **Generated PDFs.** Proposals, contracts, and invoices write to the job's folder at each milestone; the event log records the path so `show` can surface it.
 - **Schema-migration guard.** A `SCHEMA_VERSION` bump backs up `crm.db` to `crm.db.bak` and recreates the schema, rather than `CREATE TABLE IF NOT EXISTS` silently keeping a stale layout after a reset.
 - **Overdue detection.** `crm invoices --status overdue` finds any invoice with a schedule line past its due date and a short ledger.
+- **Jobs by name, not just number.** `meeting`, `messages`, and `show` take part of the client name or job title as well as an ID, so `crm meeting add jane ...` works without a trip to `crm ls` first. (Billing commands still take the ID on purpose, for now.) A whole-word match wins (`jane` picks Jane Doe over Janet), and a genuinely ambiguous name lists the candidates and saves nothing.
 - **Client profiles with same-name disambiguation.** Two clients named "Jane Doe" from different cities are distinct users with full address/contact info — invoice PDFs render the correct To: block, and `crm ls` shows the city to tell them apart.
 
 ---
@@ -70,12 +70,13 @@ The only thing that ever leaves the folder is whatever you attach to an email yo
 
 ```md
 ├── apps/
-│ ├── web/ # Next.js dashboard, clients, jobs, invoices, analytics
+│ ├── web/ # Next.js dashboard, clients, jobs, invoices, messages, analytics
 │ ├── api/ # FastAPI routes + API tests
-│ └── cli/ # CLI launcher using the shared core
+│ └── cli/ # CLI launcher using the shared core (mirrors crm_core/commands)
 ├── packages/
 │ ├── crm-core/src/crm_core/
 │ │ ├── cli.py # Typer command wiring
+│ │ ├── commands/ # thin Typer wrappers; job_ref.py turns "7" or "jane" into a job
 │ │ ├── config.py # shared runtime paths and settings
 │ │ ├── db.py # DuckDB connection + schema guard
 │ │ ├── services/ # shared business logic
@@ -150,10 +151,13 @@ Pipeline shares the same job list as invoice creation. Drag jobs through allowed
 stages, including Accepted → Active. Invoiced/Paid still require actual invoices
 and payments; dragging does not create those records.
 
-Messages shows existing conversation/meeting notes from the shared database,
-newest first, with an all-jobs or per-job filter. Open it from the sidebar or a
-job's Messages link. It is a view of logged conversations, not email sync or a
-message-sending integration. Use `crm meeting add` to record conversations.
+Messages shows conversation and meeting notes from the shared database, newest
+first, with an all-jobs or per-job filter. Open it from the sidebar or a job's
+Messages link. **Log message** opens a form to record a call, email, or meeting:
+pick the job by client name, and the date and time default to now. When the page
+is filtered to one job, that job is preselected. The dashboard's **Log Message**
+quick action opens the same form. It's a log of conversations you had, not email
+sync or a message-sending integration. `crm meeting add` writes to the same table.
 
 ### Invoice numbers
 
@@ -294,16 +298,24 @@ uv run crm pay 1 1 --date 8/15/24   # backdate the payment
 ```bash
 # See a job's status, milestone dates, and full lifecycle event log
 uv run crm show 1
+uv run crm show jane        # same thing, by client name
 ```
 
 ### vi. Meetings
 
 ```bash
-# Add a meeting note for a job (date as M/D/YY or YYYY-MM-DD; time accepts "9:00am", "4:45pm", "16:30")
-uv run crm meeting add 1 9/1/24 9:00am "Kickoff Call" "Discussed scope and timeline"
+# Log a meeting, call, or email against a job: JOB DATE TIME TITLE [NOTES]
+# JOB is an ID (1, #1) or part of the client name or job title (jane).
+# Dates: M/D/YY or YYYY-MM-DD. Times: "9:00am", "4:45pm", "16:30".
+uv run crm meeting add jane 9/1/24 9:00am "Kickoff Call" "Discussed scope and timeline"
 uv run crm meeting add 1 9/1/24 4:45pm "Kickoff email follow-up" "Sent recap + next steps"
-uv run crm meeting ls 1
+
+# Read them back
+uv run crm meeting ls --job jane    # all meetings, or one job's with --job
+uv run crm messages ls jane         # one job's thread, oldest first
 ```
+
+The confirmation names the job (`✓ Meeting #2 → Jane Doe – Portfolio site (job #1)`), so a wrong pick is obvious. If a name matches more than one job, the command lists them with their IDs and saves nothing; rerun it with the ID. The web app's **Log message** button does the same thing with a dropdown.
 
 ### vii. Client profiles
 
@@ -335,5 +347,3 @@ These are modeled in the schema and services but have no dedicated CLI command �
 - **Refunds** — a refund is a negative `invoice_payments` row; `record_payment` already accepts a negative `--amount`. A dedicated `crm refund` is a thin wrapper waiting to be written.
 - **Cancellation / write-off** — a SENT invoice could be written off as a ledger row with a derived status; the shape is decided, the command isn't.
 - **Incremental / multi-document billing** — distinct milestones across separate invoice documents, with structured line items (`invoice_lines` table). Wait for a real incremental project; upgrading the free-text `memo` to structured lines is an additive schema 4 → 5 move.
-
-The full work log and rationale live in `current-context.md` and `TODO.md`.

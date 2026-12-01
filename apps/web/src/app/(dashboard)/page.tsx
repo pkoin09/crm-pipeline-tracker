@@ -197,7 +197,7 @@ export default function DashboardPage() {
           <CardContent className="space-y-2">
             <QuickAction label="New Job" href="/jobs?new=1" icon={Briefcase} />
             <QuickAction label="New Invoice" href="/invoices?new=1" icon={FileText} />
-            <QuickAction label="New Meeting" href="/meetings/new" icon={Calendar} />
+            <QuickAction label="Log Message" href="/messages?new=1" icon={Calendar} />
             <QuickAction label="New Client" href="/clients?new=1" icon={Users} />
           </CardContent>
         </Card>

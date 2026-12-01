@@ -6,19 +6,17 @@ from rich.console import Console
 from rich.table import Table
 
 from crm_core.services.events import list_events
-from crm_core.services.jobs import get_job
+from crm_core.commands.job_ref import JOB_HELP, job_or_exit
 
 console = Console()
 log = logging.getLogger(__name__)
 
 
-def show(job_id: int) -> None:
+def show(job_ref: str = typer.Argument(..., metavar="JOB", help=JOB_HELP)) -> None:
     """Show a job and its full lifecycle timeline (milestones in order)."""
-    log.debug("show command: job_id=%s", job_id)
-    job = get_job(job_id)
-    if job is None:
-        console.print(f"[red]Job #{job_id} not found.[/red]")
-        raise typer.Exit(1)
+    log.debug("show command: job=%s", job_ref)
+    job = job_or_exit(job_ref)
+    job_id = job.id
 
     client_label = f"{job.client}" + (f" ({job.city})" if job.city else "")
     console.print(

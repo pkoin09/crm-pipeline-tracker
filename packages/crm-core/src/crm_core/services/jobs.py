@@ -31,7 +31,7 @@ _JOB_COLUMNS = (
 
 # Maps a milestone status to the ``jobs`` column that records *when* it happened.
 # Kept as a denormalised projection for fast ``crm ls``; the ``job_events`` log
-# is the source of truth/history (see TODO.md D3).
+# is the source of truth/history (see docs/design-notes.md#job-history-event-log-plus-a-fast-projection).
 _MILESTONE_DATE_COLUMN = {
     JobStatus.PROPOSED.value: "proposed_date",
     JobStatus.ACCEPTED.value: "contract_date",
@@ -52,6 +52,57 @@ def get_job(job_id: int) -> Job | None:
         [job_id],
     ).fetchone()
     return Job(*row) if row else None
+
+
+class JobRefError(ValueError):
+    """A job reference (ID or name) did not resolve to exactly one job."""
+
+
+def job_label(job: Job) -> str:
+    """Human label for a job: ``Jane Doe (Austin) – Portfolio``."""
+    client = job.client + (f" ({job.city})" if job.city else "")
+    return f"{client} – {job.title}"
+
+
+def resolve_job(ref: str | int) -> Job:
+    """Resolve a job from an ID (``7`` or ``#7``) or a name fragment (``jane``).
+
+    A name fragment matches the client name or job title, ignoring case. When
+    several jobs match, a single whole-word match wins (``jane`` → Jane Doe, not
+    Janet). Otherwise exactly one match is required; otherwise :class:`JobRefError` explains
+    what matched so the caller can retry with an ID.
+    """
+    text = str(ref).strip().lstrip("#").strip()
+    if not text:
+        raise JobRefError("Give a job ID or a client/job name.")
+    if text.isdigit():
+        job = get_job(int(text))
+        if job is None:
+            raise JobRefError(f"No job #{text}. Run `crm ls` to see jobs.")
+        return job
+    needle = text.casefold()
+    matches = [
+        j for j in list_jobs()
+        if needle in (j.client or "").casefold() or needle in (j.title or "").casefold()
+    ]
+    if not matches:
+        raise JobRefError(f"No job matches '{text}'. Run `crm ls` to see jobs.")
+    if len(matches) > 1:
+        # "jane" should pick "Jane Doe" over "Janet Smith": prefer whole-word hits.
+        word = re.compile(rf"\b{re.escape(needle)}\b")
+        whole = [
+            j for j in matches
+            if word.search((j.client or "").casefold()) or word.search((j.title or "").casefold())
+        ]
+        if len(whole) == 1:
+            return whole[0]
+        matches = whole or matches
+    if len(matches) > 1:
+        lines = "\n".join(f"  #{j.id}  {job_label(j)}  [{j.status}]" for j in matches)
+        raise JobRefError(
+            f"{len(matches)} jobs match '{text}':\n{lines}\nUse the job ID instead."
+        )
+    return matches[0]
 
 
 def add_job(

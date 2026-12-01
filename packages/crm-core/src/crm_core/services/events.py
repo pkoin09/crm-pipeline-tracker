@@ -5,7 +5,7 @@ generated, payment, meeting — is recorded as a row in ``job_events``. This is
 the source of truth for "what happened and when"; ``jobs`` carries a
 denormalised projection (current status + milestone dates) for fast listing.
 
-See ``TODO.md`` D2/D3 for the rationale.
+See ``docs/design-notes.md#job-history-event-log-plus-a-fast-projection`` for the rationale.
 """
 
 import logging

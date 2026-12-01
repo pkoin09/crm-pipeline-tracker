@@ -1,4 +1,4 @@
-"""Human-readable date parsing for CLI inputs (current-context.md TODO-A).
+"""Human-readable date parsing for CLI inputs (docs/design-notes.md#human-date-input).
 
 ``9/1/24`` must read as 2024-09-01, not the DuckDB CAST that reads the ``9``
 as the year -> 0009-01-24.

@@ -10,6 +10,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from crm_core.commands.job_ref import JOB_HELP, job_or_exit
 from crm_core.services.meetings import list_meetings
 
 console = Console()
@@ -19,9 +20,10 @@ message_app = typer.Typer(help="Conversation / meeting notes for a job")
 
 @message_app.command("ls")
 def ls(
-    job_id: int = typer.Argument(..., help="Job ID whose conversation thread to review."),
+    job: str = typer.Argument(..., help="Job whose conversation thread to review. " + JOB_HELP),
 ) -> None:
     """Show the meeting/notes thread for a job, oldest first."""
+    job_id = job_or_exit(job).id
     meetings = list_meetings(job_id)
     if not meetings:
         console.print(f"[dim]No messages for job #{job_id} yet.[/dim]")

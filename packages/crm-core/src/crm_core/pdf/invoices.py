@@ -4,7 +4,7 @@ Rendered once at creation and regenerated on each payment so the client sees the
 same doc evolving ("month one documented, balance down"). A re-render *overwrites*
 the previous PDF — for an invoice that's correct (it's a living document); static
 artifacts like proposals/contracts still want versioning (out of scope here, see
-TODO.md BUG-2).
+docs/design-notes.md#pdf-versioning-open).
 
 Rendered via weasyprint (HTML → PDF) so the invoice can carry the card / To-From
 / striped-table look. The HTML and its CSS are fully self-contained: no external

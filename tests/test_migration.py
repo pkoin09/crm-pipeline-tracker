@@ -1,6 +1,6 @@
 """Schema migration guard: backup + fresh schema on version mismatch.
 
-Covers current-context.md D1/D2 migration: an old-schema crm.db (version 1,
+Covers the schema v1 → current migration: an old-schema crm.db (version 1,
 with the global single-column invoices id) is backed up to ``crm.db.bak`` and
 recreated fresh with the current schema (composite-key invoices, job_events,
 milestone date columns). A fresh DB is created quietly with no spurious backup.

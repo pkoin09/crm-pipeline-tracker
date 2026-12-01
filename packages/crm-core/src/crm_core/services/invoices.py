@@ -5,8 +5,8 @@ An invoice is a *document* (row in ``invoices``). What the client owes lives in
 in ``invoice_payments`` (the ledger). Status (SENT/PAID/PARTIAL/OVERDUE) is
 **derived** from those two, never stored. Refunds are negative ledger rows.
 
-See ``TODO.md`` (invoice-ledger memo / D1 v3) and
-``crm-invoice-ledger-redesign`` project memo for the rationale.
+See ``docs/design-notes.md#invoices-one-living-document-per-bill`` for the
+rationale.
 """
 
 import logging

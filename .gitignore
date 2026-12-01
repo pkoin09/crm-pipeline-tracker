@@ -54,3 +54,5 @@ crm.duckdb
 # Local agent notes
 .claude/
 HANDOFF.md
+TODO.md
+CLAUDE.md

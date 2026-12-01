@@ -1,4 +1,4 @@
-"""`crm messages ls <job_id>` — the conversation thread (Fix A).
+"""`crm messages ls <job_id>` — the conversation thread.
 
 Before this fix `crm messages ls 3` errored with "No such command 'messages'" —
 the command simply didn't exist. Meetings (including email-style touchpoints like

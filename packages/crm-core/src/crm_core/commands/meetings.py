@@ -8,6 +8,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from crm_core.commands.job_ref import JOB_HELP, job_or_exit
+from crm_core.services.jobs import job_label
 from crm_core.services.meetings import add_meeting, list_meetings
 
 console = Console()
@@ -18,15 +20,18 @@ meeting_app = typer.Typer(help="Meeting management commands")
 
 @meeting_app.command("add")
 def add(
-    job_id: int,
-    meeting_date: str,
-    meeting_time: str,
-    title: str,
+    job: str = typer.Argument(..., help=JOB_HELP),
+    meeting_date: str = typer.Argument(..., help="Date, e.g. 9/1/24 or 2024-09-01"),
+    meeting_time: str = typer.Argument(..., help="Time, e.g. 4:45pm or 16:45"),
+    title: str = typer.Argument(..., help="Short title, e.g. 'Kickoff call'"),
     notes: str = typer.Argument("", help="Meeting notes"),
     description: str = typer.Option(
         "", "--description", "-d", help="Full meeting description (not stored)"
     ),
 ) -> None:
+    """Log a meeting, call, or email against a job."""
+    found = job_or_exit(job)
+    job_id = found.id
     log.debug(
         "add_meeting command: job=%s date=%s time=%s title=%s",
         job_id,
@@ -36,15 +41,16 @@ def add(
     )
     meeting = add_meeting(job_id, meeting_date, meeting_time, title, notes, description)
     console.print(
-        f"[bold green]✓ Created meeting #{meeting.id} for job #{job_id}: {title}[/bold green]"
+        f"[bold green]✓ Meeting #{meeting.id} → {job_label(found)} (job #{job_id}):[/bold green] {title}"
     )
 
 
 @meeting_app.command("ls")
 def ls(
-    job_id: int = typer.Option(None, "--job", "-j", help="Filter by job ID"),
+    job: str = typer.Option(None, "--job", "-j", help="Filter by job. " + JOB_HELP),
 ) -> None:
-    """List meetings, optionally filtered by job ID."""
+    """List meetings, optionally filtered by job."""
+    job_id = job_or_exit(job).id if job else None
     meetings = list_meetings(job_id)
     title = "Meetings" if job_id is None else f"Meetings for job #{job_id}"
     table = Table(title=title)

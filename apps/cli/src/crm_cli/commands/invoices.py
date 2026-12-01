@@ -65,7 +65,7 @@ def invoice(
     update_job_status(job_id, JobStatus.INVOICED.value, doc_path=out)
     # A $0 (pro-bono) invoice is satisfied at creation — advance to PAID right away
     # so the job isn't stranded at INVOICED with a `crm pay` step that has nothing
-    # to pay (see TODO.md / invoice-ledger memo).
+    # to pay (see docs/design-notes.md#invoices-one-living-document-per-bill).
     if job_is_fully_paid(job_id):
         update_job_status(job_id, JobStatus.PAID.value)
         console.print(
@@ -133,7 +133,7 @@ def pay(
     if result.get("already_paid"):
         # Nothing new to record against the ledger (e.g. a $0 pro-bono doc, or an
         # invoice that's already settled). Don't re-render the PDF; surface a calm
-        # line instead of erroring. (see TODO.md / invoice-ledger memo)
+        # line instead of erroring. (see docs/design-notes.md#invoices-one-living-document-per-bill)
         console.print(f"[green]✓ Invoice #{job_id}-{seq} is already fully paid.[/green]")
         return
 

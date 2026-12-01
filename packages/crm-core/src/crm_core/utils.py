@@ -9,7 +9,7 @@ _AMOUNT_RE = re.compile(r"[^\d.]")
 # Human-friendly date formats we accept on the CLI, checked in order. The
 # ISO form is last so the common short forms (`9/1/24`) are normalised the way a
 # person means them, not the way DuckDB's CAST would (which reads `9` as the
-# year -> 0009-01-24). See TODO.md TODO-A.
+# year -> 0009-01-24). See docs/design-notes.md#human-date-input.
 _DATE_FORMATS = (
     "%m/%d/%y",  # 9/1/24
     "%m-%d-%y",  # 9-1-24
@@ -62,7 +62,7 @@ def clamp_to_month_end(day: int, year: int, month: int) -> date:
 
     Used for installment due dates that target "the 30th/31st" — months without
     that many days settle on their last day (e.g. Feb 30 -> Feb 28/29). See
-    TODO.md (installments decision: clamp to month-end).
+    docs/design-notes.md#installment-due-dates-clamp-to-month-end.
     """
     from calendar import monthrange
 

@@ -1,7 +1,7 @@
 """Derived OVERDUE status: a schedule line past its due_date with a short ledger.
 
 OVERDUE is never stored — it's computed from the schedule + payments ledger (see
-current-context.md invoice-ledger memo). This pins that contract so a future
+docs/design-notes.md, Invoices). This pins that contract so a future
 change that re-introduces a stored `status` column is forced to justify itself.
 """
 

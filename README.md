@@ -31,6 +31,7 @@ Why lean on a local DB at all instead of a spreadsheet? A spreadsheet is fine un
    - vi. [Meetings](#vi-meetings)
    - vii. [Client profiles](#vii-client-profiles)
 7. [Deferred: built storage, no UI yet](#deferred--built-storage-no-ui-yet)
+8. [Design Notes](docs/design-notes.md): why invoices, history, dates, and locking work the way they do
 
 ---
 

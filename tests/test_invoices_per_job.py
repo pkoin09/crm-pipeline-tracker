@@ -1,6 +1,6 @@
 """Per-job invoice docs + the schedule/ledger model (schema v3).
 
-Covers the v3 reshape of current-context.md D1: an invoice is a single living
+Covers the v3 invoice design (docs/design-notes.md): an invoice is a single living
 document per (job_id, seq), with a schedule of due rows and a payments ledger.
 Status (SENT/PAID/PARTIAL/OVERDUE) is derived from the two, never stored — so
 there is no "got paid but forgot to flip the status" failure mode.
@@ -21,7 +21,7 @@ def _make_job(client="Acme", title="Pipeline"):
 
 
 def test_each_job_starts_at_doc_seq_1():
-    """Two jobs each get their own doc seq 1 — no cross-job collision (the BUG-1 fix)."""
+    """Two jobs each get their own doc seq 1 — no cross-job collision after a database reset."""
     j1 = _make_job("Acme")
     j2 = _make_job("Beta")
     r1 = create_invoice(j1, "$1,200")

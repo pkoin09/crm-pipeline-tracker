@@ -1,7 +1,7 @@
 """Append-only lifecycle event log + projection.
 
-Covers current-context.md D2 (job_events as the source of truth) and D3 (jobs
-status + milestone dates denormalised for fast listing). PAID is now *derived*
+Covers the job-history design (docs/design-notes.md): job_events as the source
+of truth, with jobs status + milestone dates denormalised for fast listing. PAID is now *derived*
 via the payments ledger (schema v3), not stamped by a manual status update.
 """
 

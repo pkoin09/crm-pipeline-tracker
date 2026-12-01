@@ -137,7 +137,7 @@ class InvoiceStatus(str, Enum):
     - OVERDUE  — a schedule line past its due_date whose ledger is short
 
     Refunds are negative ledger rows; overpayments leave a positive balance —
-    neither needs its own status (see TODO.md invoice-ledger memo).
+    neither needs its own status (see docs/design-notes.md#invoices-one-living-document-per-bill).
     """
 
     SENT = "SENT"

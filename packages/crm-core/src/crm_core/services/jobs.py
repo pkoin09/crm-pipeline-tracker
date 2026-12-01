@@ -31,7 +31,7 @@ _JOB_COLUMNS = (
 
 # Maps a milestone status to the ``jobs`` column that records *when* it happened.
 # Kept as a denormalised projection for fast ``crm ls``; the ``job_events`` log
-# is the source of truth/history (see TODO.md D3).
+# is the source of truth/history (see docs/design-notes.md#job-history-event-log-plus-a-fast-projection).
 _MILESTONE_DATE_COLUMN = {
     JobStatus.PROPOSED.value: "proposed_date",
     JobStatus.ACCEPTED.value: "contract_date",

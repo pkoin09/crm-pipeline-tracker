@@ -22,7 +22,7 @@ class CRMDBLockedError(Exception):
     added — on this DuckDB build a read-only open fails instantly against a
     held write lock and a held read-only open blocks writers with a hard
     ``ConnectionException`` (no retry), so it would make multi-terminal
-    behavior worse. See TODO.md for the test notes.
+    behavior worse. See docs/design-notes.md#database-lock-handling.
     """
 
 
@@ -38,7 +38,8 @@ SCHEMA_SQL = """
 -- A user (client) profile. ``name`` + ``city`` is the disambiguation key that
 -- lets two "Jane Doe"s from different cities coexist as distinct users, each
 -- with their own jobs, invoices, and contact details. Full address fields live
--- here so invoice PDFs can render a proper To: block. See FEAT-USERS in TODO.md.
+-- here so invoice PDFs can render a proper To: block. See
+-- docs/design-notes.md#client-profiles-and-same-name-clients.
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     name VARCHAR NOT NULL,
@@ -72,8 +73,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 -- ``seq`` is the job's Nth document, not an installment. What the client owes
 -- lives in ``invoice_schedule`` (the commitment); what they've paid lives in
 -- ``invoice_payments`` (the receipts ledger). Replaces the flat v2 row where
--- each installment was its own invoice row — see TODO.md D1/D2 v3
--- and the installments memo. Full payment is a degenerate 1-row schedule.
+-- each installment was its own invoice row — see
+-- docs/design-notes.md#invoices-one-living-document-per-bill. Full payment is a degenerate 1-row schedule.
 CREATE TABLE IF NOT EXISTS invoices (
     job_id INTEGER NOT NULL REFERENCES jobs(id),
     seq INTEGER NOT NULL,

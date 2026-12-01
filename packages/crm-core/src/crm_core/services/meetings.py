@@ -53,7 +53,7 @@ def add_meeting(
     )
     normalized_time = _format_time(meeting_time)
     # Normalize the date here rather than relying on DuckDB's CAST, which reads
-    # "9/1/24" as year 0009. See utils.parse_date / TODO-A.
+    # "9/1/24" as year 0009. See utils.parse_date.
     normalized_date = parse_date(meeting_date)
     conn.execute(
         "INSERT INTO meetings (id, job_id, meeting_date, meeting_time, title, notes) VALUES (?, ?, ?, ?, ?, ?)",

@@ -1,7 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "crm"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "Minimal freelance CRM & pipeline CLI"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "crm-core",
+]
+
+[project.scripts]
+crm = "crm_core.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["packages/crm-core/src"]
+include = ["crm_core*"]
+
+[dependency-groups]
+dev = [
+    "duckdb>=1.5.5",
+    "fpdf2>=2.8.8",
+    "jinja2>=3.1.6",
+    "pydantic>=2.13.4",
+    "pydantic-settings>=2.15.0",
+    "pytest>=9.1.1",
+    "python-dateutil>=2.9.0.post0",
+    "rich>=15.0.0",
+    "typer>=0.27.1",
+    "weasyprint>=69.0",
+]
+
+[tool.uv.sources]
+crm-core = { path = "packages/crm-core", editable = true }
